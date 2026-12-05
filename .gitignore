@@ -1,0 +1,8 @@
+# Gizli bilgiler ve günlükler depoya girmez
+app/config/config.local.php
+logs/
+*.log
+*.sql
+.env
+.env.*
+!.env.example
