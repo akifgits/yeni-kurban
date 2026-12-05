@@ -9,6 +9,17 @@ declare(strict_types=1);
  */
 final class Animals
 {
+    private static ?bool $siraVar = null;
+
+    /** kesim_sirasi sütunu var mı (migration çalıştırılmadan liste bozulmaz) */
+    private static function siraKolonuVar(): bool
+    {
+        if (self::$siraVar === null) {
+            self::$siraVar = Db::val("SHOW COLUMNS FROM animals LIKE 'kesim_sirasi'") !== null;
+        }
+        return self::$siraVar;
+    }
+
     public static function liste(array $q): array
     {
         $d = Periods::aktifZorunlu();
@@ -35,12 +46,16 @@ final class Animals
             $kosul .= ' AND EXISTS (SELECT 1 FROM shares s WHERE s.animal_id = a.id AND s.customer_id IS NULL)';
         }
 
+        $siraSql = self::siraKolonuVar()
+            ? "ORDER BY CASE WHEN a.status IN ('Hasta','Öldü') THEN 1 ELSE 0 END, a.kesim_sirasi IS NULL, a.kesim_sirasi, a.tag_no"
+            : 'ORDER BY a.tag_no';
+
         $sayim = "SELECT COUNT(*) FROM animals a{$kosul}";
         $liste = "SELECT a.*,
                     (SELECT COUNT(*) FROM shares s WHERE s.animal_id = a.id AND s.customer_id IS NOT NULL) AS satilan_hisse,
                     (SELECT COUNT(*) FROM shares s WHERE s.animal_id = a.id AND s.customer_id IS NULL) AS bos_hisse
                   FROM animals a{$kosul}
-                  ORDER BY a.tag_no";
+                  {$siraSql}";
 
         return Repo::sayfali($sayim, $liste, $params, $q);
     }
@@ -106,24 +121,29 @@ final class Animals
         $id = Db::uuid();
 
         Db::tx(static function () use ($id, $govde, $v, $d, $tur, $küpe, $hisseSayisi): void {
-            Db::exec(
-                'INSERT INTO animals (id, period_id, type, tag_no, breed, age, live_weight,
-                                      buy_price, sale_price, share_count, slaughterhouse)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                [
-                    $id,
-                    $d['id'],
-                    $tur,
-                    $küpe,
-                    $v['breed'] ?? null,
-                    $v['age'] ?? null,
-                    $v['live_weight'] ?? null,
-                    (float)($v['buy_price'] ?? 0),
-                    (float)($v['sale_price'] ?? 0),
-                    $hisseSayisi,
-                    $v['slaughterhouse'] ?? null,
-                ]
-            );
+            $kolonlar = 'id, period_id, type, tag_no, breed, age, live_weight,
+                         buy_price, sale_price, share_count, slaughterhouse';
+            $degerler = '?,?,?,?,?,?,?,?,?,?,?';
+            $params = [
+                $id,
+                $d['id'],
+                $tur,
+                $küpe,
+                $v['breed'] ?? null,
+                $v['age'] ?? null,
+                $v['live_weight'] ?? null,
+                (float)($v['buy_price'] ?? 0),
+                (float)($v['sale_price'] ?? 0),
+                $hisseSayisi,
+                $v['slaughterhouse'] ?? null,
+            ];
+            if (self::siraKolonuVar()) {
+                $max = (float)(Db::val('SELECT COALESCE(MAX(kesim_sirasi),0) FROM animals WHERE period_id = ?', [$d['id']]) ?? 0);
+                $kolonlar .= ', kesim_sirasi';
+                $degerler .= ',?';
+                $params[] = $max + 10;
+            }
+            Db::exec("INSERT INTO animals ({$kolonlar}) VALUES ({$degerler})", $params);
 
             // Boş hisseleri aç
             for ($i = 1; $i <= $hisseSayisi; $i++) {
@@ -150,6 +170,60 @@ final class Animals
             ]);
         });
 
+        return self::detay($id);
+    }
+
+    /** Kesim sırasında bir adım yukarı/aşağı al (aynı grup içinde; hasta/ölü sonda kalır) */
+    public static function siraDegistir(string $id, string $yon): array
+    {
+        Auth::adminZorunlu();
+        if (!in_array($yon, ['yukari', 'asagi'], true)) {
+            throw new AppError('Geçersiz yön.', 422);
+        }
+        if (!self::siraKolonuVar()) {
+            throw new AppError('Kesim sırası sütunu yok. Önce migration SQL çalıştırın.', 422);
+        }
+
+        $a = Repo::bulVeya404('animals', $id);
+        Periods::yazmaZorunlu($a['period_id']);
+        $pid = $a['period_id'];
+
+        $satirlar = Db::all(
+            "SELECT id, status FROM animals WHERE period_id = ?
+              ORDER BY CASE WHEN status IN ('Hasta','Öldü') THEN 1 ELSE 0 END,
+                       kesim_sirasi IS NULL, kesim_sirasi, tag_no",
+            [$pid]
+        );
+
+        $idx = null;
+        foreach ($satirlar as $i => $s) {
+            if ($s['id'] === $id) {
+                $idx = $i;
+                break;
+            }
+        }
+        if ($idx === null) {
+            throw new AppError('Hayvan bulunamadı.', 404);
+        }
+
+        $hedefIdx = $yon === 'yukari' ? $idx - 1 : $idx + 1;
+        if ($hedefIdx < 0 || $hedefIdx >= count($satirlar)) {
+            throw new AppError('Sıra sınırına ulaşıldı.', 422);
+        }
+
+        $grup = static fn(?string $st): int => in_array($st, ['Hasta', 'Öldü'], true) ? 1 : 0;
+        if ($grup($satirlar[$idx]['status']) !== $grup($satirlar[$hedefIdx]['status'])) {
+            throw new AppError('Hasta/ölü hayvanlar sağlıklı grubun dışına taşınamaz.', 422);
+        }
+
+        Db::tx(static function () use ($satirlar, $idx, $hedefIdx): void {
+            [$satirlar[$idx], $satirlar[$hedefIdx]] = [$satirlar[$hedefIdx], $satirlar[$idx]];
+            foreach ($satirlar as $i => $s) {
+                Db::exec('UPDATE animals SET kesim_sirasi = ? WHERE id = ?', [($i + 1) * 10, $s['id']]);
+            }
+        });
+
+        Audit::yaz('kesim_sirasi_degistir', 'animals', $id, ['yon' => $yon]);
         return self::detay($id);
     }
 
@@ -223,6 +297,10 @@ final class Animals
     {
         $a = Repo::bulVeya404('animals', $hayvanId);
         Periods::yazmaZorunlu($a['period_id']);
+
+        if (in_array($a['status'], ['Hasta', 'Öldü'], true)) {
+            throw new AppError('Hasta veya ölü hayvana hisse satılamaz.', 409);
+        }
 
         $v = V::make($govde)
             ->zorunlu('share_no', 'Hisse no')

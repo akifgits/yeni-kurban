@@ -450,7 +450,7 @@ Gorunum.hayvanlar = async function (hedef) {
         <thead><tr>
           <th>Küpe No</th><th>Tür</th><th>Irk</th><th class="sag">Canlı Kg</th>
           <th class="sag">Satış</th><th class="sag">Hisse Fiyatı</th>
-          <th class="sag">Satılan/Toplam</th><th>Durum</th><th class="sag">İşlem</th>
+          <th class="sag">Satılan/Toplam</th><th class="sag">Kesim Sırası</th><th>Durum</th><th class="sag">İşlem</th>
         </tr></thead><tbody>
         ${items.map(a => `<tr>
           <td class="mono"><strong>${e(a.tag_no)}</strong></td>
@@ -460,13 +460,35 @@ Gorunum.hayvanlar = async function (hedef) {
           <td class="sag">${Bicim.para(a.sale_price)}</td>
           <td class="sag">${Bicim.para(a.share_price)}</td>
           <td class="sag">${a.satilan_hisse || 0} / ${(a.satilan_hisse || 0) + (a.bos_hisse || 0)}</td>
-          <td><span class="rozet ${a.status === 'Kesildi' ? 'yesil' : a.status === 'Kesimde' ? 'turuncu' : 'gri'}">${e(a.status)}</span></td>
-          <td class="sag">${Number(a.bos_hisse || 0) > 0 ? `<button class="dugme kucuk" data-ac="${e(a.id)}">Hisse Sat</button>` : '<span class="rozet kirmizi">Dolu</span>'}</td>
+          <td class="sag">${a.kesim_sirasi == null ? '—' : Number(a.kesim_sirasi)}</td>
+          <td><span class="rozet ${a.status === 'Kesildi' ? 'yesil' : a.status === 'Kesimde' || a.status === 'Hasta' ? 'turuncu' : a.status === 'Öldü' ? 'kirmizi' : 'gri'}">${e(a.status)}</span></td>
+          <td class="sag"><div class="dugme-grup" style="justify-content:flex-end">
+            <button class="dugme kucuk" data-sira="${e(a.id)}" data-yon="yukari" title="Kesim sırasında yukarı al" aria-label="Kesim sırasında yukarı al">↑</button>
+            <button class="dugme kucuk" data-sira="${e(a.id)}" data-yon="asagi" title="Kesim sırasında aşağı al" aria-label="Kesim sırasında aşağı al">↓</button>
+            ${a.status === 'Hasta' || a.status === 'Öldü'
+              ? '<span class="rozet kirmizi">Satılamaz</span>'
+              : Number(a.bos_hisse || 0) > 0
+                ? `<button class="dugme kucuk" data-ac="${e(a.id)}">Hisse Sat</button>`
+                : '<span class="rozet kirmizi">Dolu</span>'}
+          </div></td>
         </tr>`).join('')}
         </tbody></table></div>`;
 
       kutu.querySelectorAll('[data-ac]').forEach(b => {
         b.addEventListener('click', () => hayvanDetay(b.dataset.ac, ciz));
+      });
+
+      kutu.querySelectorAll('[data-sira]').forEach(b => {
+        b.addEventListener('click', async () => {
+          b.disabled = true;
+          try {
+            await Api.post('/hayvanlar/' + b.dataset.sira + '/kesim-sirasi', { yon: b.dataset.yon });
+            await listele();
+          } catch (hata) {
+            bildir(hata.message, 'hata');
+            b.disabled = false;
+          }
+        });
       });
     } catch (hata) {
       kutu.innerHTML = `<div class="bos-durum uyari-metin">${e(hata.message)}</div>`;
@@ -584,6 +606,15 @@ async function hayvanFormu(id, yenile) {
         <div class="alan"><label>Toplam Satış Fiyatı</label>
           <input name="sale_price" type="number" step="0.01" value="0"></div>
         <div class="alan"><label>Kesimhane</label><input name="slaughterhouse"></div>
+        ${id ? `<div class="alan"><label>Durum</label>
+          <select name="status">
+            <option value="">— Değiştirme —</option>
+            <option value="Bekliyor">Bekliyor</option>
+            <option value="Kesimde">Kesimde</option>
+            <option value="Kesildi">Kesildi</option>
+            <option value="Hasta">Hasta</option>
+            <option value="Öldü">Öldü</option>
+          </select></div>` : ''}
       </div>
     </form>`,
     `<button type="button" class="dugme" data-kapat>Vazgeç</button>
@@ -602,6 +633,7 @@ async function hayvanFormu(id, yenile) {
       sale_price: f.sale_price.value || 0,
       slaughterhouse: f.slaughterhouse.value.trim()
     };
+    if (f.status && f.status.value) govde.status = f.status.value;
     try {
       if (id) await Api.put('/hayvanlar/' + id, govde);
       else await Api.post('/hayvanlar', govde);
