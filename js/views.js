@@ -450,7 +450,7 @@ Gorunum.hayvanlar = async function (hedef) {
         <thead><tr>
           <th>Küpe No</th><th>Tür</th><th>Irk</th><th class="sag">Canlı Kg</th>
           <th class="sag">Satış</th><th class="sag">Hisse Fiyatı</th>
-          <th class="sag">Dolu/Boş</th><th>Durum</th><th class="sag">İşlem</th>
+          <th class="sag">Satılan/Toplam</th><th>Durum</th><th class="sag">İşlem</th>
         </tr></thead><tbody>
         ${items.map(a => `<tr>
           <td class="mono"><strong>${e(a.tag_no)}</strong></td>
@@ -459,7 +459,7 @@ Gorunum.hayvanlar = async function (hedef) {
           <td class="sag">${a.live_weight ? Number(a.live_weight).toFixed(0) : '—'}</td>
           <td class="sag">${Bicim.para(a.sale_price)}</td>
           <td class="sag">${Bicim.para(a.share_price)}</td>
-          <td class="sag">${a.satilan_hisse || 0} / ${a.bos_hisse || 0}</td>
+          <td class="sag">${a.satilan_hisse || 0} / ${(a.satilan_hisse || 0) + (a.bos_hisse || 0)}</td>
           <td><span class="rozet ${a.status === 'Kesildi' ? 'yesil' : a.status === 'Kesimde' ? 'turuncu' : 'gri'}">${e(a.status)}</span></td>
           <td class="sag">${Number(a.bos_hisse || 0) > 0 ? `<button class="dugme kucuk" data-ac="${e(a.id)}">Hisse Sat</button>` : '<span class="rozet kirmizi">Dolu</span>'}</td>
         </tr>`).join('')}
