@@ -195,22 +195,25 @@ final class Slaughter
         $d = Periods::aktifZorunlu();
         [$ek, $p] = Auth::scope('c.region_id');
 
-        $kosul = ' WHERE a.period_id = ? AND s.customer_id IS NOT NULL' . $ek;
-        $params = array_merge([$d['id']], $p);
+        $kosulTaban = ' WHERE a.period_id = ? AND s.customer_id IS NOT NULL' . $ek;
+        $paramsTaban = array_merge([$d['id']], $p);
 
-        if (!empty($q['asama'])) {
-            $kosul .= ' AND s.stage = ?';
-            $params[] = (string)$q['asama'];
-        }
         if (!empty($q['bolge']) && Auth::rol() !== 'saha') {
-            $kosul .= ' AND c.region_id = ?';
-            $params[] = (string)$q['bolge'];
+            $kosulTaban .= ' AND c.region_id = ?';
+            $paramsTaban[] = (string)$q['bolge'];
         }
         $ara = Repo::arama($q['q'] ?? null);
         if ($ara !== null) {
-            $kosul .= ' AND (c.name LIKE ? OR a.tag_no LIKE ?)';
-            $params[] = $ara;
-            $params[] = $ara;
+            $kosulTaban .= ' AND (c.name LIKE ? OR a.tag_no LIKE ?)';
+            $paramsTaban[] = $ara;
+            $paramsTaban[] = $ara;
+        }
+
+        $kosul = $kosulTaban;
+        $params = $paramsTaban;
+        if (!empty($q['asama'])) {
+            $kosul .= ' AND s.stage = ?';
+            $params[] = (string)$q['asama'];
         }
 
         $sayim = "SELECT COUNT(*) FROM shares s
@@ -237,6 +240,26 @@ final class Slaughter
             $s['asama_etiketi'] = self::ASAMA_ETIKET[$s['stage']] ?? $s['stage'];
         }
         unset($s);
+
+        $asamaSayilari = [];
+        foreach (self::ASAMALAR as $asama) {
+            $asamaSayilari[$asama] = 0;
+        }
+        $sayimSql = "SELECT s.stage AS asama, COUNT(*) AS adet
+                       FROM shares s
+                       JOIN animals a ON a.id = s.animal_id
+                       LEFT JOIN customers c ON c.id = s.customer_id
+                     {$kosulTaban}
+                      GROUP BY s.stage";
+        foreach (Db::all($sayimSql, $paramsTaban) as $satir) {
+            $asamaSayilari[$satir['asama']] = (int)$satir['adet'];
+        }
+        $sonuc['ozet'] = [
+            'asama_sayilari' => $asamaSayilari,
+            'bekleyen'       => (int)array_sum($asamaSayilari) - ($asamaSayilari['TeslimEdildi'] ?? 0),
+            'teslim_edildi'  => $asamaSayilari['TeslimEdildi'] ?? 0,
+        ];
+
         return $sonuc;
     }
 

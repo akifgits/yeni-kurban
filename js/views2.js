@@ -402,28 +402,10 @@ async function kesimFormu(yenile) {
    7) ET DAĞITIMI
    ============================================================ */
 Gorunum.dagitim = async function (hedef) {
-  let asamaFiltre = '';
-
   async function ciz() {
     hedef.innerHTML = sayfaKabuk('Et Dağıtımı', `
-      <div class="kart">
-        <div class="arac-cubugu">
-          <select id="d-asama">
-            <option value="">Tüm aşamalar</option>
-            ${ASAMALAR.map(([k, ad]) => `<option value="${k}">${ad}</option>`).join('')}
-          </select>
-          <div class="sag"><span class="soluk kucuk-yazi" id="d-adet"></span></div>
-        </div>
-        <div id="d-liste">${yukleniyorKutu()}</div>
-      </div>`);
-
-    if (asamaFiltre) hedef.querySelector('#d-asama').value = asamaFiltre;
+      <div id="d-liste">${yukleniyorKutu()}</div>`);
     await listele();
-
-    hedef.querySelector('#d-asama').addEventListener('change', ev => {
-      asamaFiltre = ev.target.value;
-      listele();
-    });
   }
 
   async function listele() {
@@ -431,40 +413,66 @@ Gorunum.dagitim = async function (hedef) {
     if (!kutu) return;
     kutu.innerHTML = yukleniyorKutu();
     try {
-      const sonuc = await Api.get('/dagitim', { asama: asamaFiltre, boy: 200 });
+      const sonuc = await Api.get('/dagitim', { boy: 200 });
       const items = sonuc.items || [];
-      const adet = hedef.querySelector('#d-adet');
-      if (adet) adet.textContent = (sonuc.meta ? sonuc.meta.toplam : items.length) + ' hisse';
+      const sayilar = (sonuc.ozet && sonuc.ozet.asama_sayilari) || {};
+      const bekleyenler = items.filter(h => h.stage !== 'TeslimEdildi');
+      const teslimEdilenler = items.filter(h => h.stage === 'TeslimEdildi');
+      const YONTEM = { Elden: 'Elden Teslim', Kargo: 'Kargo ile Teslim', Surucu: 'Sürücü ile Teslim', Diger: 'Diğer Teslim' };
+      const IKON = { Kesimhane: '✂', Parcalama: '⬚', Paketleme: '⬔', KesimhanedenTeslim: '⇥', DagitimBolgesineVerildi: '◎', SurucuAldi: '▸', TeslimEdildi: '✓' };
 
       if (!items.length) {
         kutu.innerHTML = '<div class="bos-durum">Dağıtılacak hisse yok.</div>';
         return;
       }
 
-      kutu.innerHTML = `<div class="tablo-sarmal"><table class="tablo">
-        <thead><tr>
-          <th>Müşteri</th><th>Bölge</th><th>Hayvan</th>
-          <th>Aşama</th><th>Teslim Alan</th><th class="sag">İşlem</th>
-        </tr></thead><tbody>
-        ${items.map(h => `<tr>
-          <td><strong>${e(h.musteri)}</strong><div class="soluk kucuk-yazi">${Bicim.telefon(h.telefon)}</div></td>
-          <td>${e(h.bolge || '—')}</td>
-          <td class="mono">${e(h.tag_no)} / ${h.share_no}</td>
-          <td>${asamaEtiket(h.stage)}</td>
-          <td>${h.teslim_alan ? e(h.teslim_alan) + '<div class="soluk kucuk-yazi">' + Bicim.tarihSaat(h.delivered_at) + '</div>' : '<span class="soluk">—</span>'}</td>
-          <td class="sag">
-            ${h.stage === 'TeslimEdildi'
-              ? '<span class="rozet yesil">Tamam</span>'
-              : `<div class="dugme-grup" style="justify-content:flex-end">
-                   <button class="dugme kucuk" data-ilerle="${e(h.id)}">İlerlet</button>
-                   <button class="dugme kucuk birincil" data-teslim="${e(h.id)}" data-musteri="${e(h.musteri || '')}">Teslim Et</button>
-                 </div>`}
-          </td>
-        </tr>`).join('')}
-        </tbody></table></div>`;
+      const kutular = ASAMALAR.map(([kod, ad]) => {
+        const n = sayilar[kod] || 0;
+        return `<div class="asama-kutu${n > 0 ? ' aktif' : ''}"><div class="asama-kutu-ust"><span aria-hidden="true">${IKON[kod] || ''}</span><strong>${n}</strong></div><div class="asama-kutu-ad">${e(ad)}</div></div>`;
+      }).join('<span class="asama-ok" aria-hidden="true">→</span>');
 
-      kutu.querySelectorAll('[data-ilerle]').forEach(b => {
-        b.addEventListener('click', () => asamaSec(b.dataset.ilerle, listele));
+      const bekleyenSatir = bekleyenler.map(h => `<tr>
+          <td class="mono"><strong>${e(h.tag_no)}</strong><div class="soluk kucuk-yazi">${h.share_no}. hisse</div></td>
+          <td><strong>${e(h.musteri)}</strong></td>
+          <td><span class="rozet yesil">${e(h.bolge || '—')}</span></td>
+          <td><select data-asama-sec="${e(h.id)}" aria-label="Aşama seç">
+            ${ASAMALAR.filter(a => a[0] !== 'TeslimEdildi').map(([k, ad]) => `<option value="${k}"${k === h.stage ? ' selected' : ''}>${e(ad)}</option>`).join('')}
+          </select></td>
+          <td class="sag"><button class="dugme kucuk" data-teslim="${e(h.id)}" data-musteri="${e(h.musteri || '')}">Teslim Et</button></td>
+        </tr>`).join('');
+
+      const teslimSatir = teslimEdilenler.map(h => `<tr>
+          <td><strong>${e(h.teslim_alan || h.musteri || '—')}</strong></td>
+          <td>${h.delivered_at ? Bicim.tarihSaat(h.delivered_at) : '—'}</td>
+          <td>${e(YONTEM[h.teslim_yontemi] || h.teslim_yontemi || '—')}</td>
+          <td><span class="rozet yesil">✓ Teslim Edildi</span></td>
+        </tr>`).join('');
+
+      kutu.innerHTML = `
+        <p class="soluk" style="margin:2px 0 14px">${bekleyenler.length} teslimat bekliyor · ${teslimEdilenler.length} teslim edildi</p>
+        <div class="asama-kutular">${kutular}</div>
+        <h3 class="dagitim-baslik">Teslim Bekleyenler</h3>
+        <div class="kart"><div class="tablo-sarmal">${bekleyenler.length
+          ? `<table class="tablo"><thead><tr><th>Hayvan</th><th>Hissedar</th><th>Bölge</th><th>Aşama</th><th class="sag">İşlem</th></tr></thead><tbody>${bekleyenSatir}</tbody></table>`
+          : '<div class="bos-durum">Bekleyen teslimat yok.</div>'}</div></div>
+        <h3 class="dagitim-baslik">Teslim Edilenler</h3>
+        <div class="kart"><div class="tablo-sarmal">${teslimEdilenler.length
+          ? `<table class="tablo"><thead><tr><th>Teslim Alan</th><th>Tarih</th><th>Şekil</th><th>Durum</th></tr></thead><tbody>${teslimSatir}</tbody></table>`
+          : '<div class="bos-durum">Henüz teslim edilen yok.</div>'}</div></div>`;
+
+      kutu.querySelectorAll('[data-asama-sec]').forEach(sel => {
+        sel.addEventListener('change', async () => {
+          const id = sel.dataset.asamaSec;
+          sel.disabled = true;
+          try {
+            await Api.post('/dagitim/' + id + '/asama', { asama: sel.value });
+            bildir('Aşama güncellendi.');
+            await listele();
+          } catch (hata) {
+            bildir(hata.message, 'hata');
+            sel.disabled = false;
+          }
+        });
       });
       kutu.querySelectorAll('[data-teslim]').forEach(b => {
         b.addEventListener('click', () => teslimFormu(b.dataset.teslim, b.dataset.musteri, listele));
