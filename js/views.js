@@ -231,7 +231,7 @@ Gorunum.musteriler = async function (hedef) {
             <td class="sag">${Bicim.para(m.odenen)}</td>
             <td class="sag ${kalan > 0 ? 'uyari-metin' : ''}">${Bicim.para(kalan)}</td>
             <td>${m.vekalet ? '<span class="rozet yesil">Var</span>' : '<span class="rozet kirmizi">Yok</span>'}</td>
-            <td>${m.ticari_ileti_izni ? '<span class="rozet yesil">Var</span>' : '<span class="rozet gri">Yok</span>'}</td>
+            <td>${m.ticari_ileti_izni ? '<span class="rozet yesil">Var</span>' : '<span class="rozet kirmizi">Yok</span>'}</td>
             <td class="sag">
               <div class="dugme-grup" style="justify-content:flex-end">
                 <button class="dugme kucuk" data-detay="${e(m.id)}">Detay</button>
