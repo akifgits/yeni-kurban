@@ -294,6 +294,11 @@ final class Animals
             );
         }
 
+        // Alım gider kaydı da silinir; yoksa muhasebede sahipsiz gider kalır
+        Db::exec(
+            "DELETE FROM accounting WHERE source = 'hayvan_alim' AND source_id = ?",
+            [$id]
+        );
         Db::exec('DELETE FROM animals WHERE id = ?', [$id]);
         Audit::yaz('hayvan_sil', 'animals', $id, [], ['tag_no' => $a['tag_no']]);
         return ['ok' => true];
@@ -391,6 +396,13 @@ final class Animals
         }
 
         Db::tx(static function () use ($hisse, $a, $hayvanId, $hisseNo): void {
+            // Önce bu hisselerin muhasebe gelir kayıtları silinir; yoksa
+            // satış iptal edilse bile muhasebe geliri şişkin kalır
+            Db::exec(
+                "DELETE FROM accounting WHERE source = 'hisse_tahsilat'
+                  AND source_id IN (SELECT id FROM payments WHERE share_id = ? AND period_id = ?)",
+                [$hisse['id'], $a['period_id']]
+            );
             Db::exec(
                 'DELETE FROM payments WHERE share_id = ? AND period_id = ?',
                 [$hisse['id'], $a['period_id']]
