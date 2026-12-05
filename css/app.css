@@ -356,6 +356,12 @@ table.tablo .soluk { color: var(--metin-soluk); }
 .asama-ok { align-self: center; color: var(--metin-soluk); font-size: 13px; }
 .dagitim-baslik { margin: 4px 0 10px; font-size: 15px; }
 
+/* ---------------- Hayvanlar filtre cipleri ---------------- */
+
+.filtre-cubugu { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+.filtre-chip { border: 1px solid var(--cizgi); background: var(--beyaz); color: var(--metin); border-radius: 999px; padding: 7px 16px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.filtre-chip.aktif { background: var(--yesil); border-color: var(--yesil); color: #fff; }
+
 /* ---------------- Buton ---------------- */
 
 .dugme {

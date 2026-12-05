@@ -139,9 +139,10 @@ final class Animals
             ];
             if (self::siraKolonuVar()) {
                 $max = (float)(Db::val('SELECT COALESCE(MAX(kesim_sirasi),0) FROM animals WHERE period_id = ?', [$d['id']]) ?? 0);
+                $verilen = $govde['kesim_sirasi'] ?? null;
                 $kolonlar .= ', kesim_sirasi';
                 $degerler .= ',?';
-                $params[] = $max + 10;
+                $params[] = is_numeric($verilen) ? (float)$verilen : $max + 10;
             }
             Db::exec("INSERT INTO animals ({$kolonlar}) VALUES ({$degerler})", $params);
 
@@ -249,11 +250,18 @@ final class Animals
             throw new AppError("«{$küpe}» küpe numarası bu dönemde başka bir hayvanda kayıtlı.", 422);
         }
 
+        $siraSql = '';
+        $siraParams = [];
+        if (self::siraKolonuVar() && array_key_exists('kesim_sirasi', $govde) && is_numeric($govde['kesim_sirasi'])) {
+            $siraSql = ', kesim_sirasi = ?';
+            $siraParams[] = (float)$govde['kesim_sirasi'];
+        }
+
         Db::exec(
             'UPDATE animals SET tag_no=?, breed=?, age=?, live_weight=?,
-                    buy_price=?, sale_price=?, slaughterhouse=?, status=?
+                    buy_price=?, sale_price=?, slaughterhouse=?, status=?' . $siraSql . '
              WHERE id = ?',
-            [
+            array_merge([
                 $küpe,
                 $v['breed'] ?? $a['breed'],
                 $v['age'] ?? $a['age'],
@@ -262,8 +270,7 @@ final class Animals
                 (float)($v['sale_price'] ?? $a['sale_price']),
                 $v['slaughterhouse'] ?? $a['slaughterhouse'],
                 $v['status'] ?? $a['status'],
-                $id,
-            ]
+            ], $siraParams, [$id])
         );
 
         Audit::yaz('hayvan_guncelle', 'animals', $id, ['tag_no' => $küpe], ['tag_no' => $a['tag_no']]);

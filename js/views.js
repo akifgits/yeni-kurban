@@ -411,28 +411,50 @@ function alanHatalariGoster(kok, alanlar) {
    ============================================================ */
 Gorunum.hayvanlar = async function (hedef) {
   let tur = '', arama = '';
+  let sonItems = [];
+
+  function excelIndir() {
+    const hucre = v => {
+      let s = String(v ?? '');
+      if (/^[=+\-@]/.test(s)) s = "'" + s;
+      return '"' + s.replace(/"/g, '""') + '"';
+    };
+    const baslik = ['Tür', 'Küpe No', 'Irk', 'Canlı Kilo', 'Kesimhane', 'Kesim Sırası', 'Toplam Satış Fiyatı', 'Hisse Fiyatı', 'Hisse Sayısı', 'Satılan', 'Kalan', 'Durum'];
+    const satirlar = sonItems.map(a => [
+      a.type === 'BBAS' ? 'B.BAŞ' : 'K.BAŞ', a.tag_no, a.breed || '', a.live_weight ?? '',
+      a.slaughterhouse || '', a.kesim_sirasi == null ? '' : a.kesim_sirasi,
+      a.sale_price, a.share_price, a.share_count,
+      a.satilan_hisse || 0, a.bos_hisse || 0, a.status,
+    ].map(hucre).join(','));
+    const csv = '\ufeff' + [baslik.map(hucre).join(','), ...satirlar].join('\r\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'hayvanlar.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
 
   async function ciz() {
     hedef.innerHTML = sayfaKabuk('Hayvanlar', `
-      <div class="kart">
-        <div class="arac-cubugu">
-          <input type="search" id="h-ara" placeholder="Küpe no veya ırk ara…" value="${e(arama)}">
-          <select id="h-tur">
-            <option value="">Tüm türler</option>
-            <option value="BBAS">Büyükbaş</option>
-            <option value="KBAS">Küçükbaş</option>
-          </select>
-          <div class="sag"><button class="dugme birincil" id="h-yeni">+ Yeni Hayvan</button></div>
-        </div>
-        <div id="h-liste">${yukleniyorKutu()}</div>
-      </div>`);
+      <p class="soluk" id="h-ozet" style="margin:2px 0 14px"></p>
+      <div class="filtre-cubugu" role="group" aria-label="Tür filtresi">
+        <button type="button" class="filtre-chip${tur === '' ? ' aktif' : ''}" data-tur="">Tümü</button>
+        <button type="button" class="filtre-chip${tur === 'BBAS' ? ' aktif' : ''}" data-tur="BBAS">B.BAŞ</button>
+        <button type="button" class="filtre-chip${tur === 'KBAS' ? ' aktif' : ''}" data-tur="KBAS">K.BAŞ</button>
+        <input type="search" id="h-ara" placeholder="Küpe no veya ırk ara…" value="${e(arama)}" style="margin-left:auto">
+      </div>
+      <div class="kart"><div id="h-liste">${yukleniyorKutu()}</div></div>`,
+      `<span class="dugme-grup"><button type="button" class="dugme kucuk" id="h-excel">↓ Excel</button><button type="button" class="dugme birincil kucuk" id="h-yeni">+ Yeni Hayvan</button></span>`);
 
-    if (tur) hedef.querySelector('#h-tur').value = tur;
     await listele();
 
     hedef.querySelector('#h-ara').addEventListener('input', debounce(v => { arama = v; listele(); }, 300));
-    hedef.querySelector('#h-tur').addEventListener('change', ev => { tur = ev.target.value; listele(); });
+    hedef.querySelectorAll('[data-tur]').forEach(b => {
+      b.addEventListener('click', () => { tur = b.dataset.tur; ciz(); });
+    });
     hedef.querySelector('#h-yeni').addEventListener('click', () => hayvanFormu(null, ciz));
+    hedef.querySelector('#h-excel').addEventListener('click', excelIndir);
   }
 
   async function listele() {
@@ -442,34 +464,39 @@ Gorunum.hayvanlar = async function (hedef) {
     try {
       const sonuc = await Api.get('/hayvanlar', { q: arama, tur, boy: 100 });
       const items = sonuc.items || [];
+      sonItems = items;
+      const ozetEl = hedef.querySelector('#h-ozet');
+      if (ozetEl) ozetEl.textContent = items.length + ' hayvan · ' + items.reduce((t, a) => t + (a.satilan_hisse || 0), 0) + ' hisse satıldı';
       if (!items.length) {
         kutu.innerHTML = '<div class="bos-durum">Hayvan bulunamadı. Önce bir dönem açın.</div>';
         return;
       }
       kutu.innerHTML = `<div class="tablo-sarmal"><table class="tablo">
         <thead><tr>
-          <th>Küpe No</th><th>Tür</th><th>Irk</th><th class="sag">Canlı Kg</th>
-          <th class="sag">Satış</th><th class="sag">Hisse Fiyatı</th>
-          <th class="sag">Satılan/Toplam</th><th class="sag">Kesim Sırası</th><th>Durum</th><th class="sag">İşlem</th>
+          <th>Tür</th><th class="sag">Sıra</th><th>Küpe No</th><th>Kesimhane</th>
+          <th class="sag">Toplam Fiyat</th><th class="sag">Hisse Fiyatı</th>
+          <th class="sag">Hisse</th><th class="sag">Satılan</th><th class="sag">Kalan</th>
+          <th>Durum</th><th class="sag">İşlem</th>
         </tr></thead><tbody>
         ${items.map(a => `<tr>
-          <td class="mono"><strong>${e(a.tag_no)}</strong></td>
-          <td>${a.type === 'BBAS' ? 'B.BAŞ' : 'K.BAŞ'}</td>
-          <td>${e(a.breed || '—')}</td>
-          <td class="sag">${a.live_weight ? Number(a.live_weight).toFixed(0) : '—'}</td>
-          <td class="sag">${Bicim.para(a.sale_price)}</td>
-          <td class="sag">${Bicim.para(a.share_price)}</td>
-          <td class="sag">${a.satilan_hisse || 0} / ${(a.satilan_hisse || 0) + (a.bos_hisse || 0)}</td>
+          <td><span class="rozet ${a.type === 'BBAS' ? 'yesil' : 'turuncu'}">${a.type === 'BBAS' ? 'B.BAŞ' : 'K.BAŞ'}</span></td>
           <td class="sag">${a.kesim_sirasi == null ? '—' : Number(a.kesim_sirasi)}</td>
+          <td class="mono"><strong>${e(a.tag_no)}</strong></td>
+          <td>${e(a.slaughterhouse || '—')}</td>
+          <td class="sag">${Bicim.para(a.sale_price)}</td>
+          <td class="sag"><strong style="color:var(--yesil)">${Bicim.para(a.share_price)}</strong></td>
+          <td class="sag">${a.share_count ?? ((a.satilan_hisse || 0) + (a.bos_hisse || 0))}</td>
+          <td class="sag"><strong style="color:var(--yesil)">${a.satilan_hisse || 0}</strong></td>
+          <td class="sag">${a.bos_hisse || 0}</td>
           <td><span class="rozet ${a.status === 'Kesildi' ? 'yesil' : a.status === 'Kesimde' || a.status === 'Hasta' ? 'turuncu' : a.status === 'Öldü' ? 'kirmizi' : 'gri'}">${e(a.status)}</span></td>
           <td class="sag"><div class="dugme-grup" style="justify-content:flex-end">
-            <button class="dugme kucuk" data-sira="${e(a.id)}" data-yon="yukari" title="Kesim sırasında yukarı al" aria-label="Kesim sırasında yukarı al">↑</button>
-            <button class="dugme kucuk" data-sira="${e(a.id)}" data-yon="asagi" title="Kesim sırasında aşağı al" aria-label="Kesim sırasında aşağı al">↓</button>
             ${a.status === 'Hasta' || a.status === 'Öldü'
               ? '<span class="rozet kirmizi">Satılamaz</span>'
               : Number(a.bos_hisse || 0) > 0
                 ? `<button class="dugme kucuk" data-ac="${e(a.id)}">Hisse Sat</button>`
                 : '<span class="rozet kirmizi">Dolu</span>'}
+            <button class="dugme kucuk" data-duzenle="${e(a.id)}" title="Düzenle" aria-label="Düzenle">✎</button>
+            <button class="dugme kucuk" data-sil="${e(a.id)}" title="Sil" aria-label="Sil" style="color:var(--kirmizi)">🗑</button>
           </div></td>
         </tr>`).join('')}
         </tbody></table></div>`;
@@ -478,15 +505,21 @@ Gorunum.hayvanlar = async function (hedef) {
         b.addEventListener('click', () => hayvanDetay(b.dataset.ac, ciz));
       });
 
-      kutu.querySelectorAll('[data-sira]').forEach(b => {
+      kutu.querySelectorAll('[data-duzenle]').forEach(b => {
+        b.addEventListener('click', () => hayvanFormu(b.dataset.duzenle, ciz));
+      });
+
+      kutu.querySelectorAll('[data-sil]').forEach(b => {
         b.addEventListener('click', async () => {
-          b.disabled = true;
+          const ok = await Modal.onay('Hayvanı sil',
+            'Bu hayvan kalıcı olarak silinecek. Satılmış hissesi varsa silinemez. Devam edilsin mi?', 'Sil', true);
+          if (!ok) return;
           try {
-            await Api.post('/hayvanlar/' + b.dataset.sira + '/kesim-sirasi', { yon: b.dataset.yon });
+            await Api.del('/hayvanlar/' + b.dataset.sil);
+            bildir('Hayvan silindi.');
             await listele();
           } catch (hata) {
             bildir(hata.message, 'hata');
-            b.disabled = false;
           }
         });
       });
@@ -585,35 +618,39 @@ async function hisseSatFormu(hayvan, hisseNo, tamam) {
 }
 
 async function hayvanFormu(id, yenile) {
+  let m = { type: 'BBAS', share_count: 7 };
+  if (id) {
+    try {
+      const r = await Api.get('/hayvanlar/' + id);
+      m = r.animal || m;
+    } catch (hata) { bildir(hata.message, 'hata'); return; }
+  }
   const arka = Modal.ac(id ? 'Hayvanı Düzenle' : 'Yeni Hayvan', `
     <form id="h-form">
       <div class="form-izgara">
         <div class="alan"><label>Tür <span class="zorunlu">*</span></label>
           <select name="type">
-            <option value="BBAS">Büyükbaş (7 hisse)</option>
-            <option value="KBAS">Küçükbaş (1 hisse)</option>
+            <option value="BBAS"${m.type === 'BBAS' ? ' selected' : ''}>Büyükbaş (B.BAŞ)</option>
+            <option value="KBAS"${m.type === 'KBAS' ? ' selected' : ''}>Küçükbaş (K.BAŞ)</option>
           </select></div>
         <div class="alan"><label>Küpe / Hayvan No <span class="zorunlu">*</span></label>
-          <input name="tag_no" required></div>
-        <div class="alan"><label>Irk</label><input name="breed"></div>
-        <div class="alan"><label>Yaş</label><input name="age" placeholder="8 aylık"></div>
+          <input name="tag_no" required value="${e(m.tag_no || '')}"></div>
+        <div class="alan"><label>Irk</label><input name="breed" value="${e(m.breed || '')}"></div>
         <div class="alan"><label>Canlı Kilo (kg)</label>
-          <input name="live_weight" type="number" step="0.01"></div>
-        <div class="alan"><label>Hisse Sayısı</label>
-          <input name="share_count" type="number" min="1" max="28" value="7"></div>
+          <input name="live_weight" type="number" step="0.01" value="${e(m.live_weight ?? '')}"></div>
+        <div class="alan"><label>Kesimhane</label><input name="slaughterhouse" value="${e(m.slaughterhouse || '')}"></div>
+        <div class="alan"><label>Kesim Sırası</label>
+          <input name="kesim_sirasi" type="number" step="any" min="0" placeholder="Örn. 12" value="${e(m.kesim_sirasi ?? '')}"></div>
         <div class="alan"><label>Alış Fiyatı</label>
-          <input name="buy_price" type="number" step="0.01" value="0"></div>
+          <input name="buy_price" type="number" step="0.01" value="${e(m.buy_price ?? 0)}"></div>
         <div class="alan"><label>Toplam Satış Fiyatı</label>
-          <input name="sale_price" type="number" step="0.01" value="0"></div>
-        <div class="alan"><label>Kesimhane</label><input name="slaughterhouse"></div>
+          <input name="sale_price" type="number" step="0.01" value="${e(m.sale_price ?? 0)}"></div>
+        <div class="alan"><label>Hisse Sayısı</label>
+          <input name="share_count" type="number" min="1" max="28" value="${e(m.share_count ?? 7)}"></div>
         ${id ? `<div class="alan"><label>Durum</label>
           <select name="status">
             <option value="">— Değiştirme —</option>
-            <option value="Bekliyor">Bekliyor</option>
-            <option value="Kesimde">Kesimde</option>
-            <option value="Kesildi">Kesildi</option>
-            <option value="Hasta">Hasta</option>
-            <option value="Öldü">Öldü</option>
+            ${['Bekliyor', 'Kesimde', 'Kesildi', 'Hasta', 'Öldü'].map(s => `<option value="${s}"${m.status === s ? ' selected' : ''}>${s}</option>`).join('')}
           </select></div>` : ''}
       </div>
     </form>`,
@@ -633,6 +670,7 @@ async function hayvanFormu(id, yenile) {
       sale_price: f.sale_price.value || 0,
       slaughterhouse: f.slaughterhouse.value.trim()
     };
+    govde.kesim_sirasi = f.kesim_sirasi && f.kesim_sirasi.value !== '' ? Number(f.kesim_sirasi.value) : null;
     if (f.status && f.status.value) govde.status = f.status.value;
     try {
       if (id) await Api.put('/hayvanlar/' + id, govde);
