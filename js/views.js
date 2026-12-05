@@ -663,13 +663,13 @@ async function hayvanFormu(id, yenile) {
       type: f.type.value,
       tag_no: f.tag_no.value.trim(),
       breed: f.breed.value.trim(),
-      age: f.age.value.trim(),
       live_weight: f.live_weight.value || null,
       share_count: Number(f.share_count.value || 7),
       buy_price: f.buy_price.value || 0,
       sale_price: f.sale_price.value || 0,
       slaughterhouse: f.slaughterhouse.value.trim()
     };
+    if (f.age) govde.age = f.age.value.trim();
     govde.kesim_sirasi = f.kesim_sirasi && f.kesim_sirasi.value !== '' ? Number(f.kesim_sirasi.value) : null;
     if (f.status && f.status.value) govde.status = f.status.value;
     try {

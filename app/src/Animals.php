@@ -118,6 +118,10 @@ final class Animals
             throw new AppError("«{$küpe}» küpe numarası bu dönemde zaten kayıtlı.", 422);
         }
 
+        if (isset($govde['kesim_sirasi']) && is_numeric($govde['kesim_sirasi']) && !self::siraKolonuVar()) {
+            throw new AppError('Kesim sırası kaydedilemedi: veritabanında kesim_sirasi sütunu yok. Önce migration SQL çalıştırın: ALTER TABLE animals ADD COLUMN kesim_sirasi DECIMAL(10,2) NULL;', 422);
+        }
+
         $id = Db::uuid();
 
         Db::tx(static function () use ($id, $govde, $v, $d, $tur, $küpe, $hisseSayisi): void {
@@ -248,6 +252,11 @@ final class Animals
         );
         if ($cakisan !== null) {
             throw new AppError("«{$küpe}» küpe numarası bu dönemde başka bir hayvanda kayıtlı.", 422);
+        }
+
+        // Sıra verilmiş ama sütun yoksa sessizce yutma: kullanıcıya açık söyle
+        if (array_key_exists('kesim_sirasi', $govde) && is_numeric($govde['kesim_sirasi']) && !self::siraKolonuVar()) {
+            throw new AppError('Kesim sırası kaydedilemedi: veritabanında kesim_sirasi sütunu yok. Önce migration SQL çalıştırın: ALTER TABLE animals ADD COLUMN kesim_sirasi DECIMAL(10,2) NULL;', 422);
         }
 
         $siraSql = '';
