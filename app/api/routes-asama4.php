@@ -59,3 +59,11 @@ $api->post('/dagitim/{id}/teslim', static function (array $p, array $govde): arr
 $api->post('/dagitim/{id}/odeme', static function (array $p, array $govde): array {
     return Animals::odemeEkle($p['id'], $govde);
 });
+
+$api->get('/odemeler/{id}/makbuz', static function (array $p): array {
+    return ['makbuz' => Animals::odemeMakbuz($p['id'])];
+});
+
+$api->put('/odemeler/{id}', static function (array $p, array $govde): array {
+    return ['makbuz' => Animals::odemeDuzelt($p['id'], $govde)];
+});

@@ -362,6 +362,17 @@ table.tablo .soluk { color: var(--metin-soluk); }
 .filtre-chip { border: 1px solid var(--cizgi); background: var(--beyaz); color: var(--metin); border-radius: 999px; padding: 7px 16px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .filtre-chip.aktif { background: var(--yesil); border-color: var(--yesil); color: #fff; }
 
+/* ---------------- Makbuz ---------------- */
+
+.makbuz-kart { border: 1px dashed var(--yesil-cizgi); border-radius: 14px; padding: 18px; background: var(--beyaz); }
+.makbuz-kart h3 { color: var(--yesil-koyu); font-size: 15px; margin-bottom: 12px; }
+.makbuz-kart dl { display: grid; grid-template-columns: 130px 1fr; gap: 7px 14px; margin: 0; font-size: 13.5px; }
+.makbuz-kart dt { color: var(--metin-soluk); }
+.makbuz-kart dd { margin: 0; font-weight: 600; }
+.makbuz-gecmis { margin-top: 14px; border-top: 1px solid var(--cizgi); padding-top: 12px; }
+.makbuz-gecmis h4 { color: var(--yesil-koyu); font-size: 13.5px; margin-bottom: 8px; }
+.makbuz-gecmis-satir { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; padding: 3px 0; }
+
 /* ---------------- Buton ---------------- */
 
 .dugme {

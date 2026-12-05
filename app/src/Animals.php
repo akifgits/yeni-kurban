@@ -519,6 +519,129 @@ final class Animals
         });
     }
 
+    /** Tek ödeme makbuzu: ödeme + hisse özeti + ödeme geçmişi */
+    public static function odemeMakbuz(string $paymentId): array
+    {
+        Auth::require();
+
+        $p = Db::one(
+            'SELECT pm.id, pm.paid_at, pm.amount, pm.method, pm.description, pm.receipt_no, pm.share_id,
+                    c.name AS musteri, c.region_id,
+                    a.tag_no, s.share_no, s.price,
+                    u.full_name AS tahsildar
+               FROM payments pm
+               LEFT JOIN customers c ON c.id = pm.customer_id
+               LEFT JOIN shares s ON s.id = pm.share_id
+               LEFT JOIN animals a ON a.id = s.animal_id
+               LEFT JOIN users u ON u.id = pm.collected_by
+              WHERE pm.id = ?',
+            [$paymentId]
+        );
+        if ($p === null) {
+            throw new AppError('Ödeme bulunamadı.', 404);
+        }
+        if (Auth::rol() === 'saha') {
+            $bolge = Auth::bolge();
+            if ($bolge === null || $p['region_id'] !== $bolge) {
+                throw new AppError('Yalnız kendi bölgenizin ödemelerini görebilirsiniz.', 403);
+            }
+        }
+
+        $gecmis = Db::all(
+            'SELECT id, paid_at, amount, method FROM payments WHERE share_id = ? ORDER BY paid_at ASC, id ASC',
+            [$p['share_id']]
+        );
+
+        $kumulatif = 0.0;
+        foreach ($gecmis as $g) {
+            $kumulatif = round($kumulatif + (float)$g['amount'], 2);
+            if ($g['id'] === $paymentId) {
+                break;
+            }
+        }
+
+        return [
+            'odeme' => [
+                'id'          => $p['id'],
+                'paid_at'     => $p['paid_at'],
+                'amount'      => (float)$p['amount'],
+                'method'      => $p['method'],
+                'description' => $p['description'],
+                'receipt_no'  => $p['receipt_no'],
+                'tahsildar'   => $p['tahsildar'],
+            ],
+            'musteri'            => $p['musteri'],
+            'hisse'              => [
+                'tag_no'   => $p['tag_no'],
+                'share_no' => (int)$p['share_no'],
+                'price'    => (float)$p['price'],
+            ],
+            'toplam_odenen_after' => $kumulatif,
+            'kalan_after'         => round((float)$p['price'] - $kumulatif, 2),
+            'gecmis'              => $gecmis,
+        ];
+    }
+
+    /** Ödeme düzeltme: tutar/yöntem/açıklama; hisse bakiyesi ve muhasebe kaydı da güncellenir */
+    public static function odemeDuzelt(string $paymentId, array $govde): array
+    {
+        Auth::finansZorunlu();
+
+        $v = V::make($govde)
+            ->zorunlu('amount', 'Ödeme tutarı')
+            ->sayi('amount', 'Ödeme tutarı', 0.01)
+            ->secim('method', 'Ödeme yöntemi', self::ODEME_YONTEMLERI)
+            ->metin('description', 'Açıklama', 0, 255)
+            ->dogrula();
+
+        return Db::tx(static function () use ($paymentId, $v): array {
+            $p = Db::one(
+                'SELECT pm.*, s.price, s.paid_amount
+                   FROM payments pm
+                   JOIN shares s ON s.id = pm.share_id
+                  WHERE pm.id = ?
+                  FOR UPDATE',
+                [$paymentId]
+            );
+            if ($p === null) {
+                throw new AppError('Ödeme bulunamadı.', 404);
+            }
+            Periods::yazmaZorunlu((string)$p['period_id']);
+
+            $yeniTutar = round((float)$v['amount'], 2);
+            $delta = round($yeniTutar - (float)$p['amount'], 2);
+            $yeniOdenen = round((float)$p['paid_amount'] + $delta, 2);
+            if ($yeniOdenen < -0.01 || $yeniOdenen > (float)$p['price'] + 0.01) {
+                throw new AppError('Düzeltme sonrası ödenen toplam hisse fiyatını aşamaz.', 422);
+            }
+
+            $yontem = isset($v['method']) && $v['method'] !== '' ? (string)$v['method'] : $p['method'];
+            $aciklama = isset($v['description']) && trim((string)$v['description']) !== ''
+                ? trim((string)$v['description'])
+                : null;
+
+            Db::exec(
+                'UPDATE payments SET amount = ?, method = ?, description = ? WHERE id = ?',
+                [$yeniTutar, $yontem, $aciklama, $paymentId]
+            );
+            Db::exec(
+                'UPDATE shares SET paid_amount = ?, payment_status = ? WHERE id = ?',
+                [$yeniOdenen, self::odemeDurumu((float)$p['price'], $yeniOdenen), $p['share_id']]
+            );
+            Db::exec(
+                "UPDATE accounting SET amount = ?, description = ? WHERE source = 'hisse_tahsilat' AND source_id = ?",
+                [$yeniTutar, $aciklama ?? 'Hisse ödemesi', $paymentId]
+            );
+
+            Audit::yaz('odeme_duzelt', 'payments', $paymentId, [
+                'amount' => $yeniTutar,
+                'method' => $yontem,
+            ], ['amount' => (float)$p['amount']]);
+
+            return ['ok' => true];
+        });
+    }
+
     /** Ödeme kaydı + hisse bakiyesi güncelle (tek yerden) */
     public static function odemeKaydet(
         string $shareId,
