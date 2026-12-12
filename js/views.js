@@ -156,6 +156,16 @@ function asamaEtiket(kod) {
 /* ============================================================
    2) MÜŞTERİLER
    ============================================================ */
+// Türk telefonunu uluslararası biçime çevir: 0555… / 555… / +90555… → 90555…
+function telRakamlar(tel) {
+  const d = String(tel || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('90')) return d;
+  if (d.startsWith('0')) return '90' + d.slice(1);
+  if (d.length === 10) return '90' + d;
+  return d;
+}
+
 Gorunum.musteriler = async function (hedef) {
   let arama = '';
   let bolgeFiltre = '';
@@ -216,9 +226,9 @@ Gorunum.musteriler = async function (hedef) {
 
       kutu.innerHTML = `<div class="tablo-sarmal"><table class="tablo">
         <thead><tr>
-          <th>Müşteri</th><th>Telefon</th><th>Bölge</th><th>TC</th>
+          <th>Müşteri</th><th>Telefon</th><th>Bölge</th>
           <th class="sag">Toplam</th><th class="sag">Ödenen</th><th class="sag">Kalan</th>
-          <th>Vekalet</th><th>İzin</th><th class="sag">İşlem</th>
+          <th>Vekalet</th><th>WhatsApp</th><th>SMS</th><th>Harita</th><th>İzin</th><th class="sag">İşlem</th>
         </tr></thead><tbody>
         ${items.map(m => {
           const kalan = Number(m.toplam || 0) - Number(m.odenen || 0);
@@ -226,11 +236,19 @@ Gorunum.musteriler = async function (hedef) {
             <td><strong>${e(m.name)}</strong></td>
             <td>${Bicim.telefon(m.phone)}</td>
             <td>${e(m.bolge_adi || '—')}</td>
-            <td class="mono soluk">${Bicim.tcMaske(m.tc_son2)}</td>
             <td class="sag">${Bicim.para(m.toplam)}</td>
             <td class="sag">${Bicim.para(m.odenen)}</td>
             <td class="sag ${kalan > 0 ? 'uyari-metin' : ''}">${Bicim.para(kalan)}</td>
             <td>${m.vekalet ? '<span class="rozet yesil">Var</span>' : '<span class="rozet kirmizi">Yok</span>'}</td>
+            <td>${telRakamlar(m.phone)
+              ? `<a class="dugme kucuk" href="https://wa.me/${telRakamlar(m.phone)}?text=${encodeURIComponent(`Merhaba ${m.name}, ÇATI Kurban Organizasyonu ile ilgili sizinle iletişime geçiyoruz.`)}" target="_blank" rel="noopener" title="WhatsApp'ta yaz" aria-label="WhatsApp'ta yaz">💬</a>`
+              : '<span class="soluk">—</span>'}</td>
+            <td>${telRakamlar(m.phone)
+              ? `<a class="dugme kucuk" href="sms:+${telRakamlar(m.phone)}" title="SMS gönder" aria-label="SMS gönder">✉️</a>`
+              : '<span class="soluk">—</span>'}</td>
+            <td>${m.address
+              ? `<a class="dugme kucuk" href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.address)}" target="_blank" rel="noopener" title="Haritada aç" aria-label="Haritada aç">📍</a>`
+              : '<span class="soluk" title="Adres yok">—</span>'}</td>
             <td>${m.ticari_ileti_izni ? '<span class="rozet yesil">Var</span>' : '<span class="rozet kirmizi">Yok</span>'}</td>
             <td class="sag">
               <div class="dugme-grup" style="justify-content:flex-end">
@@ -284,7 +302,6 @@ async function musteriDetay(id, yenile) {
         <div class="alan"><label>Ad Soyad</label><div><strong>${e(m.name)}</strong></div></div>
         <div class="alan"><label>Telefon</label><div>${Bicim.telefon(m.phone)}</div></div>
         <div class="alan"><label>Bölge</label><div>${e(m.bolge_adi || '—')}</div></div>
-        <div class="alan"><label>TC</label><div class="mono">${m.tc_gorunur ? e(m.tc) : Bicim.tcMaske(m.tc_son2)}</div></div>
         <div class="alan tam"><label>Adres</label><div>${e(m.address || '—')}</div></div>
       </div>
       <div class="kpi-izgara" style="margin-bottom:20px">

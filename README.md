@@ -10,7 +10,8 @@ kesim ve et dağıtımı ile rapor/muhasebe süreçlerini yöneten web uygulamas
 
 - **Sunucu:** PHP (PDO + MySQL), derleme adımı yok.
 - **İstemci:** Bağımlılıksız (vanilla) JavaScript tek sayfa uygulaması
-  (`js/core.js`, `js/views.js`, `js/views2.js`, `js/views3.js`, `js/app.js`) + `css/app.css`.
+  (`js/core.js`, `js/views.js`, `js/hisseler.js`, `js/odemeler.js`,
+  `js/kesim.js`, `js/dagitim.js`, `js/views3.js`, `js/app.js`) + `css/app.css`.
 - **Kimlik:** Bearer oturum anahtarı (yerel depoda `cati_token`), roller:
   `admin`, `muhasebe`, `saha`.
 - **TC bilgisi:** Şifreli saklanır (`app/src/Tc.php`), listelerde maskeli görünür.
@@ -29,7 +30,8 @@ kesim ve et dağıtımı ile rapor/muhasebe süreçlerini yöneten web uygulamas
 | `app/src/*.php` | İş mantığı: `Animals`, `Customers`, `Reports`, `Slaughter`, `Auth`, `Db`, `Config`, `Qr`, `Audit` vb. |
 | `app/config/config.php` | Genel ayarlar (**sır yok**) |
 | `app/config/config.local.php` | Sırlar (DB, TC anahtarları) — **repoya girmez**, `.gitignore`'lu |
-| `js/` · `css/` | Ekran kodları ve stiller |
+| `js/` | Ekran kodları; iş başına ayrı dosya (`views.js`: ortak + 1-3, `hisseler.js`: 4, `odemeler.js`: 5, `kesim.js`: 6, `dagitim.js`: 7, `views3.js`: kalan ekranlar) |
+| `css/app.css` | Stiller |
 
 ## Özellikler
 
@@ -43,12 +45,31 @@ kesim ve et dağıtımı ile rapor/muhasebe süreçlerini yöneten web uygulamas
 - Ödeme takibi: tahsilat ekleme, **makbuz önizleme + yazdırma/PDF**,
   makbuzdan **ödeme düzeltme** (tutar/yöntem/açıklama; hisse bakiyesi,
   ödeme durumu ve muhasebe kaydı birlikte güncellenir).
-- Kesim planlama ve et dağıtımı aşamaları (kesimhane → … → teslim).
+- Kesim planlama ve et dağıtımı aşamaları (kesimhane → … → teslim). Planlanmış
+  bir plan satırındaki **Düzelt** düğmesi tarih/saat/mezbaha/personel ve hayvan
+  listesini günceller; tamamlanmış veya iptal edilmiş planlar düzeltilemez.
 - Raporlar: Genel Bakış, bölge özeti, işlemler, borçlular, ödeme hareketleri.
 - Muhasebe: hisse tahsilatı ve hayvan alımı otomatik gelir/gider olarak işlenir.
 - QR etiketler: baskıda QR yanında tıklanabilir bağlantı metni de basılır.
+  Panelde Hisseler tablosundaki **QR** düğmesi büyük QR kodunu, bağlantıyı ve
+  "Linki kopyala" düğmesini açar; müşteri adresi varsa **Haritada Aç** bağlantısı
+  da görünür.
   Geçerli biçim **`/?etiket={shareId}`**'dir; eski basılı `/etiket/{id}`
   etiketleri geçersizdir.
+- QR ölçüsü: panelde sunucudan gelen **PNG** gösterilir (`/api/etiket/{shareId}/qr.png`,
+  720×720, modül başına tam 16 px, sessiz alan 4 modül) ve pencere içinde 360 px'e
+  ölçeklenir. SVG (`/qr`) yedek olarak durur ama panel onu kullanmaz: tarayıcı SVG'yi
+  kesirli ölçeklediğinde modüller bozuluyor. Baskıda QR 65 mm (gömülü SVG, SVG
+  yazıcıda vektör kaldığı için net). Küçük/kesirli ölçekte telefon kameraları QR'ı
+  okumuyor; `.qr-gorsel` `box-sizing: content-box` olmalı, yoksa global
+  `border-box` içerikten padding düşürür.
+- QR penceresinde **"QR'ı büyüt"** düğmesi QR'ı tam ekran beyaz zeminde
+  (`min(90vh, 94vw)`, `image-rendering: pixelated`) gösterir; dokunma veya Esc
+  kapatır. Uzaktan/telefonla okutmak için kullanılır.
+- QR üretici (`app/src/Qr.php`) saf PHP'dir, hiçbir ağ isteği yapmaz. Sürüm 1-10
+  matrisleri bağımsız bir referans üreticiyle (qrcode-generator) modül modül
+  karşılaştırılır ve jsQR ile çözülerek doğrulanır: `Temp/opencode/qr-test/qr-matris-test.cjs`
+  ve `qr-yerel-coz.cjs`. Üreticide değişiklik yaparsan bu iki betiği çalıştır.
 
 ## Veritabanı notları
 
@@ -65,13 +86,21 @@ kesim ve et dağıtımı ile rapor/muhasebe süreçlerini yöneten web uygulamas
   SET a.kesim_sirasi = t.rn;
   ```
 
+- `animals.status` sütunu `Hasta` ve `Öldü` değerlerini içermelidir. Eski şemada
+  bu değerler yoksa durum güncellemesi `Data truncated for column 'status'`
+  hatasıyla 500 döner. Güncelleme SQL'i:
+  ```sql
+  ALTER TABLE animals MODIFY COLUMN status
+    ENUM('Bekliyor','Kesimde','Kesildi','Hasta','Öldü')
+    NOT NULL DEFAULT 'Bekliyor';
+  ```
 - Eski satış kayıtlarında `paid_amount` tutarsızlığı oluşmuşsa onarım SQL'i
   ayrıca uygulanır (ödenen toplamı `payments` tablosundan yeniden hesaplatır).
 
 ## Yerel geliştirme
 
 - Sözdizimi denetimi: `php -l app/src/Animals.php` (değişen her dosyaya).
-- JS denetimi: `node --check js/views.js`.
+- JS denetimi: değişen her dosyaya `node --check js/hisseler.js`.
 - Çalışan kopya için `app/config/config.local.php` doldurulmalı ve
   erişilebilen bir MySQL olmalı; veritabanı dökümü repoda **yoktur**
   (`.gitignore`'lu `*.sql`).

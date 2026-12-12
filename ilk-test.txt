@@ -1,0 +1,65 @@
+Bu çalışmadan beklenen: Ortamda henüz giriş tanımı olmadığı için giriş 7 senaryo, ilk silinmesi ( /api/ben) 401 hatasıyla düşecek. Bu bir uygulama hatası değil. Giriş gerektirmeyen 3 senaryoyu tek denedim, hepsi geçti. dağıtım, satış-tahsilat ve kesim senaryoları bu koşuya hiç gönderilmedi.
+
+Plan:
+
+Sistem
+Sağlık ucu: uygulama ve veri tabanı çalışıyor
+Yüksek
+✅ denendi
+Kimlik
+Hatalı veya eksik bilgiyle girişte token verilemiyor
+Yüksek
+✅ denendi
+Kimlik
+Oturum olmadan veri uçlarına erişim engelleniyor
+Yüksek
+✅ denendi
+Hayvan
+Büyükbaş: varsayılan 7 hisse, hisse fiyatı = fiyat / 7
+Yüksek
+çalıştır
+Hayvan
+Küçükbaş: tek tıslama, başka sayı reddediliyor
+Yüksek
+çalıştır
+Satış
+Kısmi ödeme, kalanın tahsili, borçlular raporu
+Yüksek
+çalıştır
+Satış
+Satış kuralları: çift satış, fazla ödeme, hasta hayvan
+Yüksek
+çalıştır
+Satış
+Satış iptal edilince tahsilat ve bekleyen tutar geri alınıyor
+Yüksek
+çalıştır
+Satış
+Ödeme düzeltme
+Medium
+çalıştır
+Kesim
+Kesim planı tamamlanınca hayvan "Kesildi", "Parçalama" aşamasına geçiyor
+Yüksek
+çalıştır
+Teslimat
+Aşamalar yalnızca ileri gidiyor, alıcı adı zorunlu, teslim edilen his iptal edilemiyor
+Yüksek
+çalıştır
+Teslimat
+Etikette TC ve tutar yok
+Medium
+çalıştır
+Müşteri
+Müşteri ekleme, güncelleme, süreklilik, hisli bilgilerin silinmemesi
+Medium
+çalıştır
+Çalıştırılmayan senaryoları değiştirmezdan, henüz sitede çalıştırmadım. Senaryosu TEST-ile başlayan kendi verisini oluşturup sonunda oluşturuluyor. Kesim ve teslimat testleri, onayınız uyarınca silinemeyen TEST-bırakır.
+
+Emin olmadığım günahler:
+
+Hisse fiyatının "satış fiyatı/hisse sayısı" olduğunu varsaydım. Bu hesap veri tabanında yapılıyor ve depoda görünüyor.
+İptal testi, Genel Bakış'taki toplamların bozulmasını sağlıyoruz. Test sırasında sitede gerçek bir satış yapılırsa yanlışlıkla düşebilir.
+Gözlem: Herkese açık /api/saglikson PHP verileri ve veri tabanındaki hata bilgileri gösteriliyor. Küçük ama gereksiz bir bilgi sızıntısı.
+
+Daha sonra bıraktıklarım: kullanıcı ve rol yetkileri (saha personelinin yalnızca kendi bölgesini görmesi, muhasebe rolü), muhasebe kayıtları, yaptıkları, KVKK ve anonimleştirme, kesim sıraları. Yeni dönem açmayı canlı sitede test etmeyeceğim, çünkü yeni dönem açma aktif dönemi kapatıyor.

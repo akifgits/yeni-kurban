@@ -7,6 +7,17 @@ declare(strict_types=1);
  */
 final class Slaughter
 {
+    private static ?bool $siraVar = null;
+
+    /** kesim_sirasi sütunu var mı (Animals::siraKolonuVar deseni; yoksa liste bozulmaz) */
+    private static function siraKolonuVar(): bool
+    {
+        if (self::$siraVar === null) {
+            self::$siraVar = Db::val("SHOW COLUMNS FROM animals LIKE 'kesim_sirasi'") !== null;
+        }
+        return self::$siraVar;
+    }
+
     public static function liste(array $q): array
     {
         $d = Periods::aktifZorunlu();
@@ -108,6 +119,71 @@ final class Slaughter
             [$id]
         );
         return $p;
+    }
+
+    /** Planlanmış kaydı düzelt: tarih, saat, mezbaha, personel, hayvanlar */
+    public static function duzelt(string $id, array $govde): array
+    {
+        Auth::adminZorunlu();
+        $p = Repo::bulVeya404('slaughter_plans', $id);
+        if ($p['status'] !== 'Planlandi') {
+            throw new AppError('Yalnız planlanmış kayıtlar düzeltilebilir.', 409);
+        }
+        Periods::yazmaZorunlu($p['period_id']);
+
+        $v = V::make($govde)
+            ->zorunlu('planned_date', 'Tarih')
+            ->tarih('planned_date', 'Tarih')
+            ->zorunlu('slaughterhouse', 'Mezbaha')
+            ->metin('slaughterhouse', 'Mezbaha', 2, 120)
+            ->metin('staff', 'Personel', 0, 160)
+            ->dogrula();
+
+        $hayvanlar = (array)($govde['animal_ids'] ?? []);
+        if ($hayvanlar === []) {
+            throw new AppError('En az bir hayvan seçmelisiniz.', 422);
+        }
+        foreach ($hayvanlar as $hid) {
+            if (!Db::uuidValid((string)$hid)) {
+                throw new AppError('Geçersiz hayvan seçimi.', 422);
+            }
+        }
+
+        $yer = implode(',', array_fill(0, count($hayvanlar), '?'));
+        $bulunan = Db::all(
+            "SELECT id FROM animals WHERE period_id = ? AND id IN ({$yer})",
+            array_merge([$p['period_id']], $hayvanlar)
+        );
+        if (count($bulunan) !== count($hayvanlar)) {
+            throw new AppError('Seçilen hayvanlardan bazıları bu döneme ait değil.', 422);
+        }
+
+        Db::tx(static function () use ($id, $govde, $v, $hayvanlar): void {
+            Db::exec(
+                'UPDATE slaughter_plans
+                    SET planned_date = ?, planned_time = ?, slaughterhouse = ?, staff = ?
+                  WHERE id = ?',
+                [
+                    (string)$v['planned_date'],
+                    $govde['planned_time'] ?? null,
+                    trim((string)$v['slaughterhouse']),
+                    $v['staff'] ?? null,
+                    $id,
+                ]
+            );
+            Db::exec('DELETE FROM slaughter_plan_animals WHERE plan_id = ?', [$id]);
+            foreach ($hayvanlar as $hid) {
+                Db::exec(
+                    'INSERT IGNORE INTO slaughter_plan_animals (plan_id, animal_id) VALUES (?,?)',
+                    [$id, (string)$hid]
+                );
+            }
+            Audit::yaz('kesim_plani_duzelt', 'slaughter_plans', $id, [
+                'date' => $v['planned_date'], 'hayvan' => count($hayvanlar),
+            ]);
+        });
+
+        return self::detay($id);
     }
 
     /** Planı tamamla: hayvanlar "Kesildi", hisseler "Parcalama"ya geçer */
@@ -221,9 +297,11 @@ final class Slaughter
                     LEFT JOIN customers c ON c.id = s.customer_id
                   {$kosul}";
 
+        $kesimSirasiKolon = self::siraKolonuVar() ? 'a.kesim_sirasi' : 'NULL';
         $liste = "SELECT s.id, s.share_no, s.stage, s.payment_status,
                          s.price, s.paid_amount,
-                         a.tag_no, a.type, a.slaughterhouse,
+                         a.tag_no, a.type, a.share_count, a.slaughterhouse,
+                         {$kesimSirasiKolon} AS kesim_sirasi,
                          c.name AS musteri, c.phone AS telefon, c.address AS adres,
                          r.name AS bolge, r.id AS bolge_id,
                          d.recipient AS teslim_alan, d.delivered_at, d.method AS teslim_yontemi

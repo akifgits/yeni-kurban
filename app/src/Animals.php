@@ -473,6 +473,9 @@ final class Animals
     {
         Auth::require();
 
+        // Çevrimdışı kuyruk tekrarında aynı ödemenin ikinci kez yazılmasını önleyen istek kimliği.
+        $clientRequestId = self::istekKimligi($govde);
+
         $v = V::make($govde)
             ->zorunlu('amount', 'Ödeme tutarı')
             ->sayi('amount', 'Ödeme tutarı', 0.01)
@@ -480,64 +483,151 @@ final class Animals
             ->metin('description', 'Açıklama', 0, 255)
             ->dogrula();
 
-        return Db::tx(static function () use ($shareId, $v): array {
-            // Aynı hisseye eşzamanlı iki ödeme girilirse fazla tahsilatı önle
+        $kullaniciId = Auth::user()['id'] ?? null;
+        $istenenTutar = round((float)($v['amount'] ?? 0), 2);
+        $istenenYontem = isset($v['method']) && $v['method'] !== '' ? (string)$v['method'] : 'Nakit';
+
+        try {
+            return Db::tx(static function () use ($shareId, $v, $clientRequestId, $kullaniciId, $istenenTutar, $istenenYontem): array {
+                // Aynı hisseye eşzamanlı iki ödeme girilirse fazla tahsilatı önle
+                $h = Db::one(
+                    'SELECT s.*, a.period_id, a.tag_no, c.region_id
+                       FROM shares s
+                       JOIN animals a ON a.id = s.animal_id
+                       LEFT JOIN customers c ON c.id = s.customer_id
+                      WHERE s.id = ?
+                      FOR UPDATE',
+                    [$shareId]
+                );
+                if ($h === null) {
+                    throw new AppError('Hisse bulunamadı.', 404);
+                }
+                if ($h['customer_id'] === null) {
+                    throw new AppError('Boş hisseye ödeme girilemez. Önce satışı yapın.', 409);
+                }
+                if (Auth::rol() === 'saha') {
+                    $bolge = Auth::bolge();
+                    if ($bolge === null || $h['region_id'] !== $bolge) {
+                        throw new AppError('Yalnız kendi bölgenizin hisselerine ödeme girebilirsiniz.', 403);
+                    }
+                }
+                Periods::yazmaZorunlu((string)$h['period_id']);
+
+                $yontem = $istenenYontem;
+
+                // Tekrar koruması (idempotency: aynı isteği ikinci kez işlememe):
+                // tutar doğrulamasından ÖNCE bakılır; aynı ödeme zaten yazıldıysa
+                // bakiye/muhasebe ikinci kez artmadan mevcut kayıtla dönülür.
+                if ($clientRequestId !== null && $kullaniciId !== null) {
+                    $mevcut = Db::one(
+                        'SELECT id, share_id, amount, method FROM payments WHERE collected_by = ? AND client_request_id = ?',
+                        [$kullaniciId, $clientRequestId]
+                    );
+                    if ($mevcut !== null) {
+                        if (self::tekrarUyusmuyor($mevcut, $shareId, $istenenTutar, $yontem)) {
+                            throw new AppError('Bu istek kimliği farklı bir ödeme için kullanılmış.', 409);
+                        }
+                        return self::odemeYaniti($h, (string)$mevcut['id'], (float)$h['paid_amount'], true);
+                    }
+                }
+
+                $fiyat = (float)$h['price'];
+                $odenen = (float)$h['paid_amount'];
+                $tutar = self::odemeTutariDogrula($fiyat, $odenen, (float)$v['amount']);
+
+                $aciklama = isset($v['description']) && trim((string)$v['description']) !== ''
+                    ? trim((string)$v['description'])
+                    : null;
+
+                $odemeId = self::odemeKaydet(
+                    (string)$h['id'],
+                    (string)$h['customer_id'],
+                    (string)$h['period_id'],
+                    $tutar,
+                    $yontem,
+                    $aciklama,
+                    null,
+                    $clientRequestId
+                );
+
+                $yeniOdenen = round($odenen + $tutar, 2);
+
+                return self::odemeYaniti($h, $odemeId, $yeniOdenen, false);
+            });
+        } catch (PDOException $e) {
+            // Yarış yedeği: iki aynı istek aynı anda girerse benzersiz anahtar
+            // (SQLSTATE 23000) ikinciyi durdurur; işlem geri alındıktan sonra
+            // kazanan kaydı yeniden okuyup tekrar yanıtı verilir.
+            $sqlState = (string)($e->errorInfo[0] ?? $e->getCode());
+            if ($clientRequestId === null || $kullaniciId === null || $sqlState !== '23000') {
+                throw $e;
+            }
+            $mevcut = Db::one(
+                'SELECT id, share_id, amount, method FROM payments WHERE collected_by = ? AND client_request_id = ?',
+                [$kullaniciId, $clientRequestId]
+            );
+            if ($mevcut === null) {
+                throw $e;
+            }
+            if (self::tekrarUyusmuyor($mevcut, $shareId, $istenenTutar, $istenenYontem)) {
+                throw new AppError('Bu istek kimliği farklı bir ödeme için kullanılmış.', 409);
+            }
             $h = Db::one(
-                'SELECT s.*, a.period_id, a.tag_no, c.region_id
+                'SELECT s.*, a.tag_no
                    FROM shares s
                    JOIN animals a ON a.id = s.animal_id
-                   LEFT JOIN customers c ON c.id = s.customer_id
-                  WHERE s.id = ?
-                  FOR UPDATE',
+                  WHERE s.id = ?',
                 [$shareId]
             );
             if ($h === null) {
-                throw new AppError('Hisse bulunamadı.', 404);
+                throw new AppError('Bu istek kimliği farklı bir ödeme için kullanılmış.', 409);
             }
-            if ($h['customer_id'] === null) {
-                throw new AppError('Boş hisseye ödeme girilemez. Önce satışı yapın.', 409);
-            }
-            if (Auth::rol() === 'saha') {
-                $bolge = Auth::bolge();
-                if ($bolge === null || $h['region_id'] !== $bolge) {
-                    throw new AppError('Yalnız kendi bölgenizin hisselerine ödeme girebilirsiniz.', 403);
-                }
-            }
-            Periods::yazmaZorunlu((string)$h['period_id']);
+            return self::odemeYaniti($h, (string)$mevcut['id'], (float)$h['paid_amount'], true);
+        }
+    }
 
-            $fiyat = (float)$h['price'];
-            $odenen = (float)$h['paid_amount'];
-            $tutar = self::odemeTutariDogrula($fiyat, $odenen, (float)$v['amount']);
+    /** Gövdedeki istek kimliğini (clientRequestId / client_request_id) doğrular; yoksa null */
+    private static function istekKimligi(array $govde): ?string
+    {
+        $ham = $govde['clientRequestId'] ?? null;
+        if ($ham === null || $ham === '') {
+            $ham = $govde['client_request_id'] ?? null;
+        }
+        if ($ham === null || $ham === '') {
+            return null;
+        }
+        if (!is_string($ham) || preg_match('/^[A-Za-z0-9][A-Za-z0-9\-_]{7,63}$/', $ham) !== 1) {
+            throw new AppError('Geçersiz istek kimliği.', 422);
+        }
+        return $ham;
+    }
 
-            $yontem = isset($v['method']) && $v['method'] !== '' ? (string)$v['method'] : 'Nakit';
-            $aciklama = isset($v['description']) && trim((string)$v['description']) !== ''
-                ? trim((string)$v['description'])
-                : null;
+    /** Mevcut ödeme kaydı bu tekrar isteğiyle uyuşmuyor mu? */
+    private static function tekrarUyusmuyor(array $mevcut, string $shareId, float $tutar, string $yontem): bool
+    {
+        return (string)($mevcut['share_id'] ?? '') !== $shareId
+            || round((float)($mevcut['amount'] ?? 0), 2) !== round($tutar, 2)
+            || (string)($mevcut['method'] ?? '') !== $yontem;
+    }
 
-            $odemeId = self::odemeKaydet(
-                (string)$h['id'],
-                (string)$h['customer_id'],
-                (string)$h['period_id'],
-                $tutar,
-                $yontem,
-                $aciklama
-            );
+    /** Ödeme yanıtı: normal yolda yeni kayıt, tekrar yolunda mevcut kayıt + 'tekrar' alanı */
+    private static function odemeYaniti(array $h, string $odemeId, float $odenen, bool $tekrar = false): array
+    {
+        $fiyat = (float)$h['price'];
+        $odenen = round($odenen, 2);
 
-            $yeniOdenen = round($odenen + $tutar, 2);
-
-            return [
-                'ok'         => true,
-                'payment_id' => $odemeId,
-                'share'      => [
-                    'id'             => $h['id'],
-                    'tag_no'         => $h['tag_no'],
-                    'price'          => $fiyat,
-                    'paid_amount'    => $yeniOdenen,
-                    'kalan'          => round(max(0.0, $fiyat - $yeniOdenen), 2),
-                    'payment_status' => self::odemeDurumu($fiyat, $yeniOdenen),
-                ],
-            ];
-        });
+        return [
+            'ok'         => true,
+            'payment_id' => $odemeId,
+            'share'      => [
+                'id'             => $h['id'],
+                'tag_no'         => $h['tag_no'] ?? null,
+                'price'          => $fiyat,
+                'paid_amount'    => $odenen,
+                'kalan'          => round(max(0.0, $fiyat - $odenen), 2),
+                'payment_status' => self::odemeDurumu($fiyat, $odenen),
+            ],
+        ] + ($tekrar ? ['tekrar' => true] : []);
     }
 
     /** Tek ödeme makbuzu: ödeme + hisse özeti + ödeme geçmişi */
@@ -548,7 +638,7 @@ final class Animals
         $p = Db::one(
             'SELECT pm.id, pm.paid_at, pm.amount, pm.method, pm.description, pm.receipt_no, pm.share_id,
                     c.name AS musteri, c.region_id,
-                    a.tag_no, s.share_no, s.price,
+                    a.tag_no, s.share_no, s.price, s.paid_amount,
                     u.full_name AS tahsildar
                FROM payments pm
                LEFT JOIN customers c ON c.id = pm.customer_id
@@ -573,13 +663,11 @@ final class Animals
             [$p['share_id']]
         );
 
-        $kumulatif = 0.0;
-        foreach ($gecmis as $g) {
-            $kumulatif = round($kumulatif + (float)$g['amount'], 2);
-            if ($g['id'] === $paymentId) {
-                break;
-            }
-        }
+        // Ödemelerin paid_at/created_at saniye hassasiyetinde olması ve id'nin
+        // rastgele UUID olması nedeniyle "bu ödemeye kadar" toplamı sıralamadan
+        // hesaplamak güvenilmezdi (aynı saniyedeki iki ödeme yer değiştirebiliyordu).
+        // Hissenin güncel ödenen tutarı kesin kayıt olduğundan makbuz onu kullanır.
+        $kumulatif = round((float)($p['paid_amount'] ?? 0), 2);
 
         return [
             'odeme' => [
@@ -671,7 +759,8 @@ final class Animals
         float $tutar,
         string $yontem,
         ?string $aciklama = null,
-        ?string $makbuzNo = null
+        ?string $makbuzNo = null,
+        ?string $clientRequestId = null
     ): string {
         if ($tutar <= 0) {
             throw new AppError('Ödeme tutarı sıfırdan büyük olmalıdır.', 422);
@@ -684,10 +773,10 @@ final class Animals
         $pid = Db::uuid();
         Db::exec(
             'INSERT INTO payments (id, period_id, customer_id, share_id, paid_at, amount, method,
-                                   description, collected_by, receipt_no)
-             VALUES (?,?,?,?,?,?,?,?,?,?)',
+                                   description, collected_by, receipt_no, client_request_id)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?)',
             [$pid, $periodId, $customerId, $shareId, Fmt::now(), $tutar, $yontem,
-             $aciklama, Auth::user()['id'] ?? null, $makbuzNo]
+             $aciklama, Auth::user()['id'] ?? null, $makbuzNo, $clientRequestId]
         );
 
         // Hisse bakiyesi

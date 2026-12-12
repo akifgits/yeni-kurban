@@ -25,6 +25,7 @@ require_once $kok . '/src/Animals.php';
 require_once $kok . '/src/Slaughter.php';
 require_once $kok . '/src/Reports.php';
 require_once $kok . '/src/Qr.php';
+require_once $kok . '/src/DagitimExcel.php';
 require_once $kok . '/src/Users.php';
 require_once $kok . '/src/Checklist.php';
 
@@ -40,12 +41,15 @@ ini_set('log_errors', '1');
 header('X-Content-Type-Options: nosniff');
 header('X-Frame-Options: DENY');
 header('Referrer-Policy: no-referrer');
-header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
+header('Permissions-Policy: geolocation=(), microphone=(), camera=(self)');
 
 // CORS: aynı köken varsayılan; gerekirse APP_BASE_URL
 $izinli = rtrim((string)Config::get('app.base_url', ''), '/');
 $koken = $_SERVER['HTTP_ORIGIN'] ?? '';
-if ($koken !== '' && $izinli !== '' && str_starts_with($koken, $izinli)) {
+// Capacitor kökenleri: yalnız bu iki sabit köken, tam eşleşme (wildcard yok)
+$capacitorKokenleri = ['https://localhost', 'http://localhost'];
+$baseUrlIzinli = $izinli !== '' && str_starts_with($koken, $izinli);
+if ($koken !== '' && ($baseUrlIzinli || in_array($koken, $capacitorKokenleri, true))) {
     header('Access-Control-Allow-Origin: ' . $koken);
     header('Vary: Origin');
     header('Access-Control-Allow-Credentials: true');
@@ -63,13 +67,11 @@ $api = new Api('/api');
 // Sağlık
 // Sağlık (AÇIK — kimlik gerekmez)
 $api->get('/saglik', static function (): array {
+    // AÇIK uç: PHP sürümü ve veritabanı hata ayrıntısı dönülmez (bilgi sızıntısı).
     $db = 'ok';
     $dbHata = null;
     try {
         Db::val('SELECT 1');
-    } catch (AppError $e) {
-        $db = 'hata';
-        $dbHata = $e->getMessage();
     } catch (Throwable $e) {
         $db = 'hata';
         $dbHata = 'bağlantı kurulamadı';
@@ -78,7 +80,6 @@ $api->get('/saglik', static function (): array {
         'ok'      => true,
         'db'      => $db,
         'dbHata'  => $dbHata,
-        'php'     => PHP_VERSION,
         'tc'      => Tc::ready() ? 'hazir' : 'anahtar-yok',
         'zaman'   => Fmt::now(),
     ];

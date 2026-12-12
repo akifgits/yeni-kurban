@@ -194,7 +194,7 @@ const Uygulama = {
       <div class="uygulama">
         <aside class="kenar">
           <div class="kenar-marka">
-            <strong>ÇATI Kurban</strong>
+            <strong><img class="panel-logo" src="icons/logo.png" alt="" aria-hidden="true" width="36" height="36">ÇATI Kurban</strong>
             <span>Yönetim</span>
           </div>
           <nav>

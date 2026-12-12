@@ -17,6 +17,10 @@ $api->get('/kesim-planlari/{id}', static function (array $p): array {
     return ['plan' => Slaughter::detay($p['id'])];
 });
 
+$api->put('/kesim-planlari/{id}', static function (array $p, array $govde): array {
+    return ['plan' => Slaughter::duzelt($p['id'], $govde)];
+});
+
 $api->post('/kesim-planlari', static function (array $p, array $govde): array {
     return ['plan' => Slaughter::ekle($govde)];
 });
