@@ -1,6 +1,6 @@
 /* ============================================================
    ÇATI Kurban — ekran 5: Ödeme takibi, makbuz, ödeme formları
-   Bağımlılık: core.js, views.js
+   Bağımlılık: core.js, views-ortak.js
    ============================================================ */
 'use strict';
 

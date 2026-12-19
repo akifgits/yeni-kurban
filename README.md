@@ -10,7 +10,7 @@ kesim ve et dağıtımı ile rapor/muhasebe süreçlerini yöneten web uygulamas
 
 - **Sunucu:** PHP (PDO + MySQL), derleme adımı yok.
 - **İstemci:** Bağımlılıksız (vanilla) JavaScript tek sayfa uygulaması
-  (`js/core.js`, `js/views.js`, `js/hisseler.js`, `js/odemeler.js`,
+  (`js/core.js`, `js/views-ortak.js`, `js/views-panel.js`, `js/views-musteri.js`, `js/views-hayvan.js`, `js/hisseler.js`, `js/odemeler.js`,
   `js/kesim.js`, `js/dagitim.js`, `js/views3.js`, `js/app.js`) + `css/app.css`.
 - **Kimlik:** Bearer oturum anahtarı (yerel depoda `cati_token`), roller:
   `admin`, `muhasebe`, `saha`.
@@ -30,7 +30,7 @@ kesim ve et dağıtımı ile rapor/muhasebe süreçlerini yöneten web uygulamas
 | `app/src/*.php` | İş mantığı: `Animals`, `Customers`, `Reports`, `Slaughter`, `Auth`, `Db`, `Config`, `Qr`, `Audit` vb. |
 | `app/config/config.php` | Genel ayarlar (**sır yok**) |
 | `app/config/config.local.php` | Sırlar (DB, TC anahtarları) — **repoya girmez**, `.gitignore`'lu |
-| `js/` | Ekran kodları; iş başına ayrı dosya (`views.js`: ortak + 1-3, `hisseler.js`: 4, `odemeler.js`: 5, `kesim.js`: 6, `dagitim.js`: 7, `views3.js`: kalan ekranlar) |
+| `js/` | Ekran kodları; iş başına ayrı dosya (`views-*.js`: ortak + 1-3, `hisseler.js`: 4, `odemeler.js`: 5, `kesim.js`: 6, `dagitim.js`: 7, `views3.js`: kalan ekranlar) |
 | `css/app.css` | Stiller |
 
 ## Özellikler
