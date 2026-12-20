@@ -6,7 +6,7 @@
    ============================================================ */
 'use strict';
 
-const CACHE_ADI = 'cati-shell-v20261219a';
+const CACHE_ADI = 'cati-shell-v20261219b';
 const KABUK = [
   './index.html',
   './mobil.html',
@@ -20,7 +20,12 @@ const KABUK = [
   './js/odemeler.js',
   './js/kesim.js',
   './js/dagitim.js',
-  './js/views3.js',
+  './js/views3-muhasebe.js',
+  './js/views3-bolgeler.js',
+  './js/views3-raporlar.js',
+  './js/views3-kullanicilar.js',
+  './js/views3-donem.js',
+  './js/views3-yapilacaklar.js',
   './js/app.js',
   './js/mobil.js',
   './manifest.webmanifest',
