@@ -36,6 +36,69 @@ $api->get('/bolgeler', static function (): array {
     return ['items' => Regions::liste()];
 });
 
+/**
+ * Bölge-müşteri listesi Excel (QR görseli gömülü).
+ * Sabit yol; /bolgeler/{id} gibi parametreli bir rota yok, çakışma olmaz.
+ * Yetki bölge listesiyle aynı: giriş zorunlu, veri Auth::scope ile kısıtlı
+ * (saha yalnız kendi bölgesini görür).
+ */
+$api->get('/regions/excel', static function (): void {
+    Auth::require();
+
+    $satirlar = Regions::musteriSatirlari();
+
+    try {
+        $xlsx = BolgelerExcel::uret($satirlar);
+    } catch (AppError $e) {
+        throw $e;
+    } catch (Throwable $e) {
+        // Ham ayrıntı istemciye gitmez; yalnız sunucu günlüğüne yazılır.
+        Api::logla($e);
+        throw new AppError('Excel oluşturulamadı. Lütfen tekrar deneyin.', 500);
+    }
+
+    // Denetimde kişisel veri yok: yalnız bölge ve satır sayısı.
+    $bolgeler = [];
+    foreach ($satirlar as $s) {
+        $bolgeler[(string)$s['bolge']] = true;
+    }
+    Audit::yaz('bolge_excel_indir', 'regions', null, [
+        'bolge_sayisi' => count($bolgeler),
+        'satir_sayisi' => count($satirlar),
+    ]);
+
+    $dosyaAdi = 'bolgeler-' . str_replace('-', '', Fmt::today()) . '.xlsx';
+    if (!headers_sent()) {
+        http_response_code(200);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $dosyaAdi . '"');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+    }
+    echo $xlsx;
+});
+
+/**
+ * Bölgeler ekranındaki küçük site QR'ı (PNG).
+ * İçerik sabit: sitenin kök adresi. Parametre yok → rastgele QR üretimi yok.
+ * Giriş zorunlu; görsel tarayıcıda oturum jetonuyla fetch + blob ile çekilir.
+ */
+$api->get('/qr.png', static function (): void {
+    Auth::require();
+
+    $png = Qr::png(BolgelerExcel::SITE_ADRESI, 8, 4);
+
+    if (!headers_sent()) {
+        http_response_code(200);
+        header('Content-Type: image/png');
+        header('Content-Disposition: inline; filename="site-qr.png"');
+        header('Cache-Control: no-store');
+        header('X-Content-Type-Options: nosniff');
+    }
+    echo $png;
+    exit;
+});
+
 $api->get('/bolgeler/{id}', static function (array $p): array {
     Auth::require();
     return ['region' => Regions::detay($p['id'])];

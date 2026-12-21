@@ -16,9 +16,8 @@ const Uygulama = {
         await this.donemYukle();
         await this.menuYukle();
         this.kabukCiz();
-        const etiketId = new URLSearchParams(location.search).get('etiket');
         this.sayfaAc(this.aktifSayfa);
-        if (etiketId && typeof etiketGoster === 'function') etiketGoster(etiketId);
+        this.bekleyenEtiketKontrol();
         return;
       } catch (hata) {
         Oturum.temizle();
@@ -48,6 +47,7 @@ const Uygulama = {
           </div>
 
           <button type="submit" class="dugme birincil" style="width:100%" id="g-gir">Giriş Yap</button>
+          <button type="button" class="dugme" style="width:100%;margin-top:10px" id="g-tara">Kamerayla Etiket Tara</button>
 
           <p class="alt" style="margin-top:18px;text-align:center;font-size:12px">
             Hesabınız yoksa yöneticinizden davet almanız gerekir.
@@ -79,9 +79,8 @@ const Uygulama = {
         await this.donemYukle();
         await this.menuYukle();
         this.kabukCiz();
-        const etiketId = new URLSearchParams(location.search).get('etiket');
         this.sayfaAc('panel');
-        if (etiketId && typeof etiketGoster === 'function') etiketGoster(etiketId);
+        this.bekleyenEtiketKontrol();
         bildir('Hoş geldiniz.', null);
       } catch (hata) {
         bildir(hata.message, 'hata');
@@ -89,6 +88,9 @@ const Uygulama = {
         dugme.textContent = 'Giriş Yap';
       }
     });
+
+    const taraDugme = document.getElementById('g-tara');
+    if (taraDugme) taraDugme.addEventListener('click', () => KameraTara.ac());
 
     setTimeout(() => form.email.focus(), 50);
   },
@@ -139,6 +141,16 @@ const Uygulama = {
         bildir(hata.message, 'hata');
       }
     });
+  },
+
+  /* Kamerayla taranıp girişte bekleyen etiket var mı? */
+  bekleyenEtiketKontrol() {
+    let id = null;
+    try {
+      id = sessionStorage.getItem('bekleyen_etiket_id');
+      if (id) sessionStorage.removeItem('bekleyen_etiket_id');
+    } catch (e) { /* saklama yoksa bekleyen yok demektir */ }
+    if (id && typeof etiketGoster === 'function') etiketGoster(id);
   },
 
   /* ---------------- Veri yükleme ---------------- */
@@ -194,7 +206,7 @@ const Uygulama = {
       <div class="uygulama">
         <aside class="kenar">
           <div class="kenar-marka">
-            <strong><img class="panel-logo" src="icons/logo.png" alt="" aria-hidden="true" width="36" height="36">ÇATI Kurban</strong>
+            <strong>ÇATI Kurban</strong>
             <span>Yönetim</span>
           </div>
           <nav>
@@ -202,6 +214,7 @@ const Uygulama = {
               <a href="#${SAYFA_ESLEME[kod] || kod}" data-sayfa="${SAYFA_ESLEME[kod] || kod}"
                  class="${kod === aktifKod ? 'aktif' : ''}">${e(MENU_AD[kod] || kod)}</a>
             `).join('')}
+            <a href="#" id="tara-link">Kamera ile Tara</a>
             ${u.role === 'admin' ? `
               <a href="#yapilacaklar" data-sayfa="yapilacaklar" class="${this.aktifSayfa === 'yapilacaklar' ? 'aktif' : ''}"
                  style="margin-top:10px;border-top:1px solid rgba(255,255,255,.08);padding-top:12px">
@@ -209,6 +222,9 @@ const Uygulama = {
               </a>
               <a href="#donem" data-sayfa="donem" class="${this.aktifSayfa === 'donem' ? 'aktif' : ''}">
                 Dönem Yönetimi
+              </a>
+              <a href="#yedek" data-sayfa="yedek" class="${this.aktifSayfa === 'yedek' ? 'aktif' : ''}">
+                Yedek
               </a>` : ''}
           </nav>
           <div class="kenar-alt">
@@ -257,6 +273,9 @@ const Uygulama = {
         this.girisEkrani();
       });
     }
+
+    const tl = kok.querySelector('#tara-link');
+    if (tl) tl.addEventListener('click', ev => { ev.preventDefault(); KameraTara.ac(); });
 
     const sd = kok.querySelector('#sifre-degistir');
     if (sd) sd.addEventListener('click', () => this.sifreModal());
