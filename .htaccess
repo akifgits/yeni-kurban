@@ -45,3 +45,6 @@ Options -Indexes
 
 # utf8
 AddDefaultCharset UTF-8
+
+# PWA manifest MIME (Android kurulumu ve kurulabilirlik icin gerekli)
+AddType application/manifest+json .webmanifest
