@@ -57,6 +57,8 @@ final class Animals
                     a.buy_price, a.sale_price, a.share_count, a.share_price, a.slaughterhouse, a.status,
                     a.created_at, a.kesim_sirasi, a.tur_detay,
                     (a.hayvan_resim IS NOT NULL) AS resim_var,
+                    (a.hayvan_resim2 IS NOT NULL) AS resim2_var,
+                    (a.hayvan_resim3 IS NOT NULL) AS resim3_var,
                     (SELECT COUNT(*) FROM shares s WHERE s.animal_id = a.id AND s.customer_id IS NOT NULL) AS satilan_hisse,
                     (SELECT COUNT(*) FROM shares s WHERE s.animal_id = a.id AND s.customer_id IS NULL) AS bos_hisse
                   FROM animals a{$kosul}
@@ -70,6 +72,8 @@ final class Animals
         $a = Repo::bulVeya404('animals', $id);
         // Resim bloblari yanita girmez (json_encode'u bozar); varlik bilgisi yeter.
         $a['resim_var'] = $a['hayvan_resim'] !== null;
+        $a['resim2_var'] = $a['hayvan_resim2'] !== null;
+        $a['resim3_var'] = $a['hayvan_resim3'] !== null;
         unset($a['hayvan_resim'], $a['hayvan_resim2'], $a['hayvan_resim3']);
         $d = Periods::aktif();
         if ($d === null || $a['period_id'] !== $d['id']) {
@@ -92,6 +96,52 @@ final class Animals
         $a['satilan_hisse'] = count(array_filter($a['hisseler'], static fn($h) => $h['customer_id'] !== null));
         $a['bos_hisse'] = count($a['hisseler']) - $a['satilan_hisse'];
         return $a;
+    }
+
+    /** Resim base64 dogrula: gecerli gorsel binary doner; yoksa null, bozuksa 422. */
+    private static function resimCoz($b64): ?string
+    {
+        if ($b64 === null || $b64 === '') {
+            return null;
+        }
+        if (!is_string($b64)) {
+            throw new AppError('Resim verisi geçersiz.', 422);
+        }
+        $bin = base64_decode($b64, true);
+        if ($bin === false || $bin === '' || strlen($bin) > 2000000) {
+            throw new AppError('Resim çok büyük veya bozuk (en fazla 2 MB).', 422);
+        }
+        $info = @getimagesizefromstring($bin);
+        if ($info === false || !in_array($info['mime'] ?? '', ['image/jpeg', 'image/png', 'image/webp'], true)) {
+            throw new AppError('Resim dosyası desteklenmiyor (JPEG/PNG/WebP olmalı).', 422);
+        }
+        return $bin;
+    }
+
+    /** Hayvan resmi binary akisi (n=1..3); ucu Animals::resim rotasindan cagrilir. */
+    public static function resim(string $id, int $n): void
+    {
+        Auth::require();
+        if ($n < 1 || $n > 3) {
+            throw new AppError('Geçersiz resim numarası.', 422);
+        }
+        Repo::bulVeya404('animals', $id);
+        $kolonlar = [1 => 'hayvan_resim', 2 => 'hayvan_resim2', 3 => 'hayvan_resim3'];
+        $blob = Db::val('SELECT ' . $kolonlar[$n] . ' FROM animals WHERE id = ?', [$id]);
+        if ($blob === null || $blob === '') {
+            throw new AppError('Resim yok.', 404);
+        }
+        $info = @getimagesizefromstring((string)$blob);
+        $tur = $info['mime'] ?? 'application/octet-stream';
+        if (!headers_sent()) {
+            http_response_code(200);
+            header('Content-Type: ' . $tur);
+            header('Content-Length: ' . strlen((string)$blob));
+            header('Cache-Control: private, no-cache');
+            header('X-Content-Type-Options: nosniff');
+        }
+        echo $blob;
+        exit;
     }
 
     public static function ekle(array $govde): array
@@ -132,10 +182,17 @@ final class Animals
 
         $id = Db::uuid();
 
-        Db::tx(static function () use ($id, $govde, $v, $d, $tur, $küpe, $hisseSayisi): void {
+        $resimler = [
+            self::resimCoz($govde['hayvan_resim'] ?? null),
+            self::resimCoz($govde['hayvan_resim2'] ?? null),
+            self::resimCoz($govde['hayvan_resim3'] ?? null),
+        ];
+
+        Db::tx(static function () use ($id, $govde, $v, $d, $tur, $küpe, $hisseSayisi, $resimler): void {
             $kolonlar = 'id, period_id, type, tag_no, breed, age, live_weight,
-                         buy_price, sale_price, share_count, slaughterhouse';
-            $degerler = '?,?,?,?,?,?,?,?,?,?,?';
+                         buy_price, sale_price, share_count, slaughterhouse,
+                         hayvan_resim, hayvan_resim2, hayvan_resim3';
+            $degerler = '?,?,?,?,?,?,?,?,?,?,?,?,?,?';
             $params = [
                 $id,
                 $d['id'],
@@ -148,6 +205,9 @@ final class Animals
                 (float)($v['sale_price'] ?? 0),
                 $hisseSayisi,
                 $v['slaughterhouse'] ?? null,
+                $resimler[0],
+                $resimler[1],
+                $resimler[2],
             ];
             if (self::siraKolonuVar()) {
                 $max = (float)(Db::val('SELECT COALESCE(MAX(kesim_sirasi),0) FROM animals WHERE period_id = ?', [$d['id']]) ?? 0);
@@ -274,9 +334,19 @@ final class Animals
             $siraParams[] = (float)$govde['kesim_sirasi'];
         }
 
+        // Resimler: anahtar yoksa koru, bos ise temizle, base64 ise degistir.
+        $resimSql = '';
+        $resimParams = [];
+        foreach (['hayvan_resim', 'hayvan_resim2', 'hayvan_resim3'] as $rk) {
+            if (array_key_exists($rk, $govde)) {
+                $resimSql .= ", {$rk} = ?";
+                $resimParams[] = self::resimCoz($govde[$rk]);
+            }
+        }
+
         Db::exec(
             'UPDATE animals SET tag_no=?, breed=?, age=?, live_weight=?,
-                    buy_price=?, sale_price=?, slaughterhouse=?, status=?' . $siraSql . '
+                    buy_price=?, sale_price=?, slaughterhouse=?, status=?' . $siraSql . $resimSql . '
              WHERE id = ?',
             array_merge([
                 $küpe,
@@ -287,7 +357,7 @@ final class Animals
                 (float)($v['sale_price'] ?? $a['sale_price']),
                 $v['slaughterhouse'] ?? $a['slaughterhouse'],
                 $v['status'] ?? $a['status'],
-            ], $siraParams, [$id])
+            ], $siraParams, $resimParams, [$id])
         );
 
         // Alış gideri senkronu (ekle() ile aynı desen): buy_price veya küpe no değişince

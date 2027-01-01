@@ -140,7 +140,8 @@ async function hayvanResimleriniYukle(kok) {
     const kutu = img.closest('.hayvan-resim-kutu');
     const kaldir = () => { if (kutu) kutu.remove(); else img.remove(); };
     try {
-      const yanit = await fetch(API_KOK + '/hayvanlar/' + encodeURIComponent(id) + '/resim', {
+      const indis = img.getAttribute('data-resim-indis') || '1';
+      const yanit = await fetch(API_KOK + '/hayvanlar/' + encodeURIComponent(id) + '/resim?n=' + encodeURIComponent(indis), {
         headers: { Authorization: 'Bearer ' + Oturum.token() }
       });
       if (!yanit.ok) { kaldir(); return; }
@@ -150,6 +151,7 @@ async function hayvanResimleriniYukle(kok) {
       img.addEventListener('load', () => URL.revokeObjectURL(url), { once: true });
       img.addEventListener('error', () => URL.revokeObjectURL(url), { once: true });
       img.src = url;
+      if (img.style.display === 'none') img.style.display = '';
     } catch (e) {
       kaldir();
     }
@@ -166,6 +168,35 @@ function hayvanTurRozetleri(a) {
 }
 
 /* Hisse Sat pencerelerinin üstündeki hayvan özet şeridi (resim varsa) */
+/* Resmi gonderime hazirla: kucuk dosyada oldugu gibi, buyukte en buyuk kenar
+1280px JPEG'e kuculterek (sunucu 2 MB siniri ve post_max_size guvenligi). */
+async function resimDataURL(dosya) {
+  const oku = () => new Promise((coz, ret) => {
+    const r = new FileReader();
+    r.onload = () => coz(r.result);
+    r.onerror = ret;
+    r.readAsDataURL(dosya);
+  });
+  if (!dosya || dosya.size <= 1500000) return oku();
+  try {
+    const url = URL.createObjectURL(dosya);
+    const img = await new Promise((coz, ret) => {
+      const i = new Image(); i.onload = () => coz(i); i.onerror = ret; i.src = url;
+    });
+    const enBuyuk = Math.max(img.naturalWidth || 1, img.naturalHeight || 1);
+    const olcek = Math.min(1, 1280 / enBuyuk);
+    const genislik = Math.max(1, Math.round(img.naturalWidth * olcek));
+    const yukseklik = Math.max(1, Math.round(img.naturalHeight * olcek));
+    const tuval = document.createElement('canvas');
+    tuval.width = genislik; tuval.height = yukseklik;
+    tuval.getContext('2d').drawImage(img, 0, 0, genislik, yukseklik);
+    URL.revokeObjectURL(url);
+    return tuval.toDataURL('image/jpeg', 0.85);
+  } catch (e) {
+    return oku();
+  }
+}
+
 function hayvanOzetSeridi(a, boyut) {
   const b = Number(boyut) || 72;
   const altParcalar = [
@@ -354,10 +385,23 @@ async function hayvanFormu(id, yenile) {
         <div class="alan"><label>Kesimhane</label><input name="slaughterhouse" value="${e(m.slaughterhouse || '')}"></div>
         <div class="alan"><label>Kesim Sırası</label>
           <input name="kesim_sirasi" type="number" step="any" min="0" placeholder="Örn. 12" value="${e(m.kesim_sirasi ?? '')}"></div>
-        <div class="alan"><label>Hayvan Resmi</label>
-          <input type="file" name="resim" id="h-resim" accept="image/*">
-          <img id="h-resim-onizle" src="" style="display:none;margin-top:6px;max-width:220px;max-height:220px;border:1px solid var(--kenar);border-radius:6px">
-          <span class="ipucu">JPEG/PNG, opsiyonel.</span>
+        <div class="alan"><label>Hayvan Resmi 1</label>
+          <input type="file" id="h-resim1" accept="image/*">
+          <div class="hayvan-resim-kutu"><img id="h-resim-onizle1" data-resim-indis="1" src="" style="display:none;margin-top:6px;max-width:220px;max-height:220px;border:1px solid var(--kenar);border-radius:6px"></div>
+          ${id ? '<label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin-top:4px"><input type="checkbox" id="h-resim-sil1"> Resmi kaldır</label>' : ''}
+          <span class="ipucu">JPEG/PNG/WebP, opsiyonel.</span>
+        </div>
+        <div class="alan"><label>Hayvan Resmi 2</label>
+          <input type="file" id="h-resim2" accept="image/*">
+          <div class="hayvan-resim-kutu"><img id="h-resim-onizle2" data-resim-indis="2" src="" style="display:none;margin-top:6px;max-width:220px;max-height:220px;border:1px solid var(--kenar);border-radius:6px"></div>
+          ${id ? '<label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin-top:4px"><input type="checkbox" id="h-resim-sil2"> Resmi kaldır</label>' : ''}
+          <span class="ipucu">JPEG/PNG/WebP, opsiyonel.</span>
+        </div>
+        <div class="alan"><label>Hayvan Resmi 3</label>
+          <input type="file" id="h-resim3" accept="image/*">
+          <div class="hayvan-resim-kutu"><img id="h-resim-onizle3" data-resim-indis="3" src="" style="display:none;margin-top:6px;max-width:220px;max-height:220px;border:1px solid var(--kenar);border-radius:6px"></div>
+          ${id ? '<label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin-top:4px"><input type="checkbox" id="h-resim-sil3"> Resmi kaldır</label>' : ''}
+          <span class="ipucu">JPEG/PNG/WebP, opsiyonel.</span>
         </div>
         <div class="alan"><label>Alış Fiyatı</label>
           <input name="buy_price" type="number" step="0.01" value="${e(m.buy_price ?? 0)}"></div>
@@ -376,21 +420,30 @@ async function hayvanFormu(id, yenile) {
     `<button type="button" class="dugme" data-kapat>Vazgeç</button>
      <button type="button" class="dugme birincil" id="h-kaydet">Kaydet</button>`);
 
-  const resimInput = arka.querySelector('#h-resim');
-  const resimOnizle = arka.querySelector('#h-resim-onizle');
-  let resimBase64 = null;
-  resimInput.addEventListener('change', ev => {
-    const dosya = ev.target.files && ev.target.files[0];
-    if (!dosya) { resimOnizle.style.display = 'none'; resimOnizle.src = ''; resimBase64 = null; return; }
-    const oku = new FileReader();
-    oku.onload = () => {
-      const veri = oku.result;
-      resimOnizle.src = veri;
-      resimOnizle.style.display = '';
-      resimBase64 = String(veri).split(',')[1];
-    };
-    oku.readAsDataURL(dosya);
-  });
+  const resimAnahtarlar = ['hayvan_resim', 'hayvan_resim2', 'hayvan_resim3'];
+  const resimVarlar = [!!m.resim_var, !!m.resim2_var, !!m.resim3_var];
+  const resimSlotlari = [];
+  for (let i = 1; i <= 3; i++) {
+    const input = arka.querySelector('#h-resim' + i);
+    const onizle = arka.querySelector('#h-resim-onizle' + i);
+    const slot = { input, onizle, b64: null };
+    resimSlotlari.push(slot);
+    if (id && resimVarlar[i - 1] && onizle) {
+      onizle.setAttribute('data-hayvan-resim', id);
+    }
+    if (input) input.addEventListener('change', async ev => {
+      const dosya = ev.target.files && ev.target.files[0];
+      if (!dosya) return;
+      try {
+        const veri = await resimDataURL(dosya);
+        slot.b64 = String(veri).split(',')[1];
+        if (onizle) { onizle.src = veri; onizle.style.display = ''; }
+        const silKutu = arka.querySelector('#h-resim-sil' + i);
+        if (silKutu) silKutu.checked = false;
+      } catch (hata) { bildir('Resim okunamadı: ' + dosya.name, 'hata'); }
+    });
+  }
+  if (id) hayvanResimleriniYukle(arka);
 
   const typeSelect = arka.querySelector('select[name="type"]');
   const turDetaySelect = arka.querySelector('select[name="tur_detay"]');
@@ -417,7 +470,13 @@ async function hayvanFormu(id, yenile) {
     govde.tur_detay = f.tur_detay.value.trim();
     if (f.age) govde.age = f.age.value.trim();
     govde.kesim_sirasi = f.kesim_sirasi && f.kesim_sirasi.value !== '' ? Number(f.kesim_sirasi.value) : null;
-    if (resimBase64) govde.hayvan_resim = resimBase64;
+    resimSlotlari.forEach((slot, i) => {
+      if (slot.b64) govde[resimAnahtarlar[i]] = slot.b64;
+      else {
+        const silKutu = arka.querySelector('#h-resim-sil' + (i + 1));
+        if (silKutu && silKutu.checked) govde[resimAnahtarlar[i]] = '';
+      }
+    });
     if (f.status && f.status.value) govde.status = f.status.value;
     try {
       if (id) await Api.put('/hayvanlar/' + id, govde);

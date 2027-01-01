@@ -215,3 +215,9 @@ $api->post('/hayvanlar/{id}/hisse-sat', static function (array $p, array $govde)
 $api->delete('/hayvanlar/{id}/hisse/{no}', static function (array $p): array {
     return ['animal' => Animals::hisseIptal($p['id'], (int)$p['no'])];
 });
+
+// Hayvan resmi (n=1..3): binary akis; Animals::resim icinde exit ile biter.
+$api->get('/hayvanlar/{id}/resim', static function (array $p): ?array {
+    Animals::resim($p['id'], (int)($_GET['n'] ?? 1));
+    return null;
+});
