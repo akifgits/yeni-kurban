@@ -88,6 +88,7 @@ Gorunum.hayvanlar = async function (hedef) {
               : Number(a.bos_hisse || 0) > 0
                 ? `<button class="dugme kucuk" data-ac="${e(a.id)}">Hisse Sat</button>`
                 : '<span class="rozet kirmizi">Dolu</span>'}
+            <button class="dugme kucuk" data-hayvan-detay="${e(a.id)}">Detay</button>
             <button class="dugme kucuk" data-duzenle="${e(a.id)}" title="Düzenle" aria-label="Düzenle">✎</button>
             <button class="dugme kucuk" data-sil="${e(a.id)}" title="Sil" aria-label="Sil" style="color:var(--kirmizi)">🗑</button>
           </div></td>
@@ -96,6 +97,10 @@ Gorunum.hayvanlar = async function (hedef) {
 
       kutu.querySelectorAll('[data-ac]').forEach(b => {
         b.addEventListener('click', () => hayvanDetay(b.dataset.ac, ciz));
+      });
+
+      kutu.querySelectorAll('[data-hayvan-detay]').forEach(b => {
+        b.addEventListener('click', () => hayvanDetay(b.dataset.hayvanDetay, ciz));
       });
 
       kutu.querySelectorAll('[data-duzenle]').forEach(b => {
@@ -203,7 +208,7 @@ async function hayvanDetay(id, yenile) {
         <td class="sag">${Bicim.para(h.paid_amount)}</td>
         <td class="sag">${h.customer_id ? Bicim.para(Math.max(0, Number(h.price || 0) - Number(h.paid_amount || 0))) : '—'}</td>
         <td>${h.customer_id ? odemeRozet(h.payment_status) : '—'}</td>
-        <td class="sag">${h.customer_id ? '' : `<button class="dugme kucuk birincil" data-sat="${h.share_no}">Sat</button>`}</td>
+        <td class="sag">${h.customer_id ? ((h.stage === 'SurucuAldi' || h.stage === 'TeslimEdildi') ? '' : `<button class="dugme kucuk" data-hisse-iptal="${h.share_no}" title="Satışı iptal et" style="color:var(--kirmizi)">İptal</button>`) : `<button class="dugme kucuk birincil" data-sat="${h.share_no}">Sat</button>`}</td>
       </tr>`).join('');
 
     arka.querySelector('.modal-govde').innerHTML = `
@@ -232,6 +237,23 @@ async function hayvanDetay(id, yenile) {
         Modal.kapat();
         if (yenile) yenile();
       }));
+    });
+
+    arka.querySelectorAll('[data-hisse-iptal]').forEach(b => {
+      b.addEventListener('click', async () => {
+        const no = Number(b.dataset.hisseIptal);
+        const ok = await Modal.onay('Hisseyi iptal et',
+          'Bu hissenin satışı iptal edilecek; hisse boşalır, varsa ödemeleri silinir. Devam edilsin mi?', 'İptal Et', true);
+        if (!ok) return;
+        try {
+          await Api.del('/hayvanlar/' + a.id + '/hisse/' + no);
+          bildir('Hisse satışı iptal edildi.');
+          Modal.kapat();
+          if (yenile) yenile();
+        } catch (hata) {
+          bildir(hata.message, 'hata');
+        }
+      });
     });
   } catch (hata) {
     arka.querySelector('.modal-govde').innerHTML = `<p class="uyari-metin">${e(hata.message)}</p>`;

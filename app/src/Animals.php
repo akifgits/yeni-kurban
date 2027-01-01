@@ -51,7 +51,12 @@ final class Animals
             : 'ORDER BY a.tag_no';
 
         $sayim = "SELECT COUNT(*) FROM animals a{$kosul}";
-        $liste = "SELECT a.*,
+        // Resim bloblari JSON'a girmez (utf8 degil -> json_encode bos doner);
+        // yalnizca varlik bilgisi resim_var olarak doner, resim ayri ucdan cekilir.
+        $liste = "SELECT a.id, a.period_id, a.type, a.tag_no, a.breed, a.age, a.live_weight,
+                    a.buy_price, a.sale_price, a.share_count, a.share_price, a.slaughterhouse, a.status,
+                    a.created_at, a.kesim_sirasi, a.tur_detay,
+                    (a.hayvan_resim IS NOT NULL) AS resim_var,
                     (SELECT COUNT(*) FROM shares s WHERE s.animal_id = a.id AND s.customer_id IS NOT NULL) AS satilan_hisse,
                     (SELECT COUNT(*) FROM shares s WHERE s.animal_id = a.id AND s.customer_id IS NULL) AS bos_hisse
                   FROM animals a{$kosul}
@@ -63,6 +68,9 @@ final class Animals
     public static function detay(string $id): array
     {
         $a = Repo::bulVeya404('animals', $id);
+        // Resim bloblari yanita girmez (json_encode'u bozar); varlik bilgisi yeter.
+        $a['resim_var'] = $a['hayvan_resim'] !== null;
+        unset($a['hayvan_resim'], $a['hayvan_resim2'], $a['hayvan_resim3']);
         $d = Periods::aktif();
         if ($d === null || $a['period_id'] !== $d['id']) {
             // Geçmiş dönem: salt okunur görüntüleme
@@ -281,6 +289,33 @@ final class Animals
                 $v['status'] ?? $a['status'],
             ], $siraParams, [$id])
         );
+
+        // Alış gideri senkronu (ekle() ile aynı desen): buy_price veya küpe no değişince
+        // muhasebedeki 'Hayvan Alımı' kaydı da uyumlu kalsın; 0 ise gider kaldırılır.
+        $yeniAlis = (float)($v['buy_price'] ?? $a['buy_price']);
+        $giderAciklama = "{$küpe} küpe no alım";
+        $giderKaydi = Db::one(
+            "SELECT id FROM accounting WHERE source = 'hayvan_alim' AND source_id = ? LIMIT 1",
+            [$id]
+        );
+        if ($yeniAlis > 0) {
+            if ($giderKaydi !== null) {
+                Db::exec(
+                    'UPDATE accounting SET amount = ?, description = ? WHERE id = ?',
+                    [$yeniAlis, $giderAciklama, $giderKaydi['id']]
+                );
+            } else {
+                Db::exec(
+                    'INSERT INTO accounting (id, period_id, type, category, amount, entry_date,
+                    description, source, source_id, created_by)
+                    VALUES (?,?,?,?,?,?,?,?,?,?)',
+                    [Db::uuid(), $a['period_id'], 'gider', 'Hayvan Alımı', $yeniAlis, Fmt::today(),
+                    $giderAciklama, 'hayvan_alim', $id, Auth::user()['id'] ?? null]
+                );
+            }
+        } elseif ($giderKaydi !== null) {
+            Db::exec('DELETE FROM accounting WHERE id = ?', [$giderKaydi['id']]);
+        }
 
         Audit::yaz('hayvan_guncelle', 'animals', $id, ['tag_no' => $küpe], ['tag_no' => $a['tag_no']]);
         return self::detay($id);
