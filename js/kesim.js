@@ -1,6 +1,6 @@
 /* ============================================================
    ÇATI Kurban — ekran 6: Kesim planlama
-   Bağımlılık: core.js, views-ortak.js
+   Bağımlılık: core.js, views.js
    ============================================================ */
 'use strict';
 

@@ -1,6 +1,6 @@
 /* ============================================================
    ÇATI Kurban — ekran 7: Et dağıtımı
-   Bağımlılık: core.js, views-ortak.js
+   Bağımlılık: core.js, views.js
    ============================================================ */
 'use strict';
 

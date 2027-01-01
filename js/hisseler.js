@@ -1,6 +1,6 @@
 /* ============================================================
    ÇATI Kurban — ekran 4: Hisseler + hisse QR etiketi
-   Bağımlılık: core.js, views-ortak.js
+   Bağımlılık: core.js, views.js
    ============================================================ */
 'use strict';
 
