@@ -15,6 +15,7 @@ function telRakamlar(tel) {
 Gorunum.musteriler = async function (hedef) {
   let arama = '';
   let bolgeFiltre = '';
+  let arsivGoster = false;
 
   async function ciz() {
     hedef.innerHTML = sayfaKabuk('Müşteriler', `
@@ -22,6 +23,9 @@ Gorunum.musteriler = async function (hedef) {
         <div class="arac-cubugu">
           <input type="search" id="m-ara" placeholder="İsim veya telefon ara…" value="${e(arama)}">
           <select id="m-bolge"><option value="">Tüm bölgeler</option></select>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:13.5px;white-space:nowrap;cursor:pointer">
+            <input type="checkbox" id="m-arsiv" ${arsivGoster ? 'checked' : ''}> Arşivdekiler
+          </label>
           <div class="sag">
             <button class="dugme birincil" id="m-yeni">+ Yeni Müşteri</button>
           </div>
@@ -54,6 +58,10 @@ Gorunum.musteriler = async function (hedef) {
       bolgeFiltre = ev.target.value; listele();
     });
 
+    hedef.querySelector('#m-arsiv').addEventListener('change', ev => {
+      arsivGoster = ev.target.checked; listele();
+    });
+
     hedef.querySelector('#m-yeni').addEventListener('click', () => musteriFormu(null, ciz));
   }
 
@@ -62,7 +70,7 @@ Gorunum.musteriler = async function (hedef) {
     if (!kutu) return;
     kutu.innerHTML = yukleniyorKutu();
     try {
-      const sonuc = await Api.get('/musteriler', { q: arama, bolge: bolgeFiltre, boy: 100 });
+      const sonuc = await Api.get('/musteriler', { q: arama, bolge: bolgeFiltre, boy: 100, arsiv: arsivGoster ? 1 : 0 });
       const items = trSirala(sonuc.items || [], 'name');
 
       if (!items.length) {
@@ -80,7 +88,7 @@ Gorunum.musteriler = async function (hedef) {
           const adminMi = (Kullanici.veri || {}).role === 'admin';
           const kalan = Number(m.toplam || 0) - Number(m.odenen || 0);
           return `<tr>
-            <td><strong>${e(m.name)}</strong></td>
+            <td><strong>${e(m.name)}</strong>${m.is_archived ? ' <span class="rozet">Arşivli</span>' : ''}</td>
             <td>${Bicim.telefon(m.phone)}</td>
             <td>${e(m.bolge_adi || '—')}</td>
             <td class="sag">${Bicim.para(m.toplam)}</td>
@@ -101,6 +109,9 @@ Gorunum.musteriler = async function (hedef) {
               <div class="dugme-grup" style="justify-content:flex-end">
                 <button class="dugme kucuk" data-detay="${e(m.id)}">Detay</button>
                 <button class="dugme kucuk" data-duzenle="${e(m.id)}">Düzenle</button>
+                ${adminMi ? (m.is_archived
+                  ? `<button class="dugme kucuk" data-arsivden-cikar="${e(m.id)}">Geri Al</button>`
+                  : `<button class="dugme kucuk" data-arsiv="${e(m.id)}" title="Arşivle" aria-label="Arşivle">📦</button>`) : ''}
                 ${adminMi ? `<button class="dugme kucuk" data-sil="${e(m.id)}" title="Sil" aria-label="Sil" style="color:var(--kirmizi)">🗑</button>` : ''}
               </div>
             </td>
@@ -113,6 +124,31 @@ Gorunum.musteriler = async function (hedef) {
       });
       kutu.querySelectorAll('[data-duzenle]').forEach(b => {
         b.addEventListener('click', () => musteriFormu(b.dataset.duzenle, ciz));
+      });
+      kutu.querySelectorAll('[data-arsiv]').forEach(b => {
+        b.addEventListener('click', async () => {
+          const ok = await Modal.onay('Müşteriyi arşivle',
+            'Müşteri listeden gizlenir; kayıtları korunur. Arşivdekiler işaretlenince görünür ve geri alınabilir. Devam edilsin mi?', 'Arşivle', false);
+          if (!ok) return;
+          try {
+            await Api.post('/musteriler/' + b.dataset.arsiv + '/arsiv', { arsivle: true });
+            bildir('Müşteri arşivlendi.');
+            await listele();
+          } catch (hata) {
+            bildir(hata.message, 'hata');
+          }
+        });
+      });
+      kutu.querySelectorAll('[data-arsivden-cikar]').forEach(b => {
+        b.addEventListener('click', async () => {
+          try {
+            await Api.post('/musteriler/' + b.dataset.arsivdenCikar + '/arsiv', { arsivle: false });
+            bildir('Müşteri arşivden çıkarıldı.');
+            await listele();
+          } catch (hata) {
+            bildir(hata.message, 'hata');
+          }
+        });
       });
       kutu.querySelectorAll('[data-sil]').forEach(b => {
         b.addEventListener('click', async () => {
