@@ -77,6 +77,7 @@ Gorunum.musteriler = async function (hedef) {
           <th>Vekalet</th><th>WhatsApp</th><th>SMS</th><th>Harita</th><th>İzin</th><th class="sag">İşlem</th>
         </tr></thead><tbody>
         ${items.map(m => {
+          const adminMi = (Kullanici.veri || {}).role === 'admin';
           const kalan = Number(m.toplam || 0) - Number(m.odenen || 0);
           return `<tr>
             <td><strong>${e(m.name)}</strong></td>
@@ -100,6 +101,7 @@ Gorunum.musteriler = async function (hedef) {
               <div class="dugme-grup" style="justify-content:flex-end">
                 <button class="dugme kucuk" data-detay="${e(m.id)}">Detay</button>
                 <button class="dugme kucuk" data-duzenle="${e(m.id)}">Düzenle</button>
+                ${adminMi ? `<button class="dugme kucuk" data-sil="${e(m.id)}" title="Sil" aria-label="Sil" style="color:var(--kirmizi)">🗑</button>` : ''}
               </div>
             </td>
           </tr>`;
@@ -111,6 +113,20 @@ Gorunum.musteriler = async function (hedef) {
       });
       kutu.querySelectorAll('[data-duzenle]').forEach(b => {
         b.addEventListener('click', () => musteriFormu(b.dataset.duzenle, ciz));
+      });
+      kutu.querySelectorAll('[data-sil]').forEach(b => {
+        b.addEventListener('click', async () => {
+          const ok = await Modal.onay('Müşteriyi sil',
+            'Bu müşteri kalıcı olarak silinecek. Hissesi veya ödemesi olan müşteri silinemez. Devam edilsin mi?', 'Sil', true);
+          if (!ok) return;
+          try {
+            await Api.del('/musteriler/' + b.dataset.sil);
+            bildir('Müşteri silindi.');
+            await listele();
+          } catch (hata) {
+            bildir(hata.message, 'hata');
+          }
+        });
       });
     } catch (hata) {
       kutu.innerHTML = `<div class="bos-durum uyari-metin">${e(hata.message)}</div>`;

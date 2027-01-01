@@ -289,6 +289,14 @@ final class Customers
             );
         }
 
+        $odeme = (int)Db::val('SELECT COUNT(*) FROM payments WHERE customer_id = ?', [$id]);
+        if ($odeme > 0) {
+            throw new AppError(
+                "Bu müşterinin {$odeme} ödeme kaydı var. Silmek yerine arşivleyin.",
+                409
+            );
+        }
+
         Db::exec('DELETE FROM customers WHERE id = ?', [$id]);
         Audit::yaz('musteri_sil', 'customers', $id, [], ['name' => $c['name']]);
         return ['ok' => true];
